@@ -1,0 +1,7 @@
+{
+  "appId": "com.aura.dolap",
+  "appName": "Aura Dolap",
+  "webDir": "www",
+  "backgroundColor": "#14080c",
+  "server": { "androidScheme": "https" }
+}

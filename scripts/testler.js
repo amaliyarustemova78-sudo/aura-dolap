@@ -1,0 +1,111 @@
+const L = require('../www/logic.js');
+const assert = require('assert');
+let n = 0;
+function t(ad, fn) { fn(); n++; console.log('ok -', ad); }
+
+let id = 0;
+function it(type, color, extra) {
+  return Object.assign({ id: 'i' + (++id), name: type + ' ' + color, type, color, season: 'hepsi', family: 'Takımsız', state: 'temiz' }, extra || {});
+}
+const W = (temp, rain) => ({ temp, rain: !!rain });
+const today = '2026-11-30';
+
+t('renk uyumu: nötr her şeyle, bordo+pudra yüksek, bordo+kırmızı düşük', () => {
+  assert(L.colorScore('Siyah', 'Bordo') >= 85);
+  assert(L.colorScore('Bordo', 'Pudra') > 90);
+  assert(L.colorScore('Bordo', 'Kırmızı') <= 50);
+});
+
+t('takım parçaları farklı ailelerden karışabilir (kilit kapalı)', () => {
+  const items = [
+    it('katman', 'Siyah', { family: 'Siyah takım' }), it('alt', 'Bordo', { family: 'Bordo takım' }),
+    it('ayak', 'Siyah'), it('canta', 'Siyah')
+  ];
+  const r = L.suggest({ items, logs: [], families: {}, today, weather: W(15), repeatDays: 7, seed: 'a' });
+  assert(r.length === 1 && r[0].flags.mixed === true);
+});
+
+t('kilit açıkken aileler karışmaz', () => {
+  const items = [
+    it('katman', 'Siyah', { family: 'Siyah takım' }), it('alt', 'Bordo', { family: 'Bordo takım' }),
+    it('alt', 'Siyah', { family: 'Siyah takım' })
+  ];
+  const r = L.suggest({ items, logs: [], families: { 'Siyah takım': { lock: true } }, today, weather: W(20), seed: 'a' });
+  assert(r.length === 1 && r[0].slots.alt.color === 'Siyah');
+});
+
+t('kirli parça önerilmez', () => {
+  const items = [it('ust', 'Beyaz'), it('alt', 'Siyah', { state: 'kirli' })];
+  assert.strictEqual(L.suggest({ items, logs: [], families: {}, today, weather: W(20), seed: 'a' }).length, 0);
+});
+
+t('sıcakta kışlık, soğukta ayakkabı yazlık parça elenir', () => {
+  const items = [it('ust', 'Beyaz'), it('alt', 'Siyah', { season: 'kis' })];
+  assert.strictEqual(L.suggest({ items, logs: [], families: {}, today, weather: W(28), seed: 'a' }).length, 0);
+  const items2 = [it('ust', 'Beyaz'), it('alt', 'Siyah'), it('ayak', 'Bej', { season: 'yaz' }), it('ayak', 'Siyah')];
+  const r = L.suggest({ items: items2, logs: [], families: {}, today, weather: W(5), seed: 'a' });
+  assert(r.every(o => o.slots.ayak.color === 'Siyah'));
+});
+
+t('tekrar kısıtı: 7 gün içinde giyilen aynı taban önerilmez, tek seçenek varsa tekrar işaretlenir', () => {
+  const u = it('ust', 'Beyaz'), a = it('alt', 'Siyah'), a2 = it('alt', 'Bej');
+  const logs = [{ date: '2026-11-28', parts: [u.id, a.id], slots: { ust: u.id, alt: a.id } }];
+  const r = L.suggest({ items: [u, a, a2], logs, families: {}, today, weather: W(20), repeatDays: 7, seed: 'x' });
+  assert(r.length === 1 && r[0].slots.alt.id === a2.id);
+  const r2 = L.suggest({ items: [u, a], logs, families: {}, today, weather: W(20), repeatDays: 7, seed: 'x' });
+  assert(r2.length === 1 && r2[0].flags.repeat === true);
+});
+
+t('soğukta katman ve kaban eklenir, kaban yoksa uyarı bayrağı', () => {
+  const items = [it('ust', 'Beyaz'), it('alt', 'Siyah'), it('katman', 'Siyah'), it('dis', 'Bej')];
+  let r = L.suggest({ items, logs: [], families: {}, today, weather: W(4), seed: 'a' });
+  assert(r[0].slots.katman && r[0].slots.dis);
+  r = L.suggest({ items: items.slice(0, 3), logs: [], families: {}, today, weather: W(4), seed: 'a' });
+  assert(r[0].flags.noOuter === true);
+});
+
+t('yazlık elbise soğukta yalnızca katmanla önerilir ve çorap uyarısı gelir', () => {
+  const d = it('elbise', 'Pudra', { season: 'yaz' });
+  const none = L.suggest({ items: [d], logs: [], families: {}, today, weather: W(6), seed: 'a' });
+  assert.strictEqual(none.length, 0);
+  const k = it('katman', 'Bordo'), bot = it('ayak', 'Siyah', { bot: true }), sandal = it('ayak', 'Bej', { season: 'yaz' });
+  const r = L.suggest({ items: [d, k, bot, sandal], logs: [], families: {}, today, weather: W(6), seed: 'a' });
+  assert(r.length >= 1 && r[0].slots.katman.id === k.id && r[0].slots.ayak.id === bot.id);
+  assert(r[0].flags.adapted && r[0].flags.needTights);
+});
+
+t('değiştirme seçenekleri uyum yüzdesiyle sıralı gelir, mevcut ve kullanılan parça gelmez', () => {
+  const ust = it('ust', 'Siyah'), alt = it('alt', 'Bordo');
+  const c1 = it('canta', 'Siyah'), c2 = it('canta', 'Kırmızı'), c3 = it('canta', 'Bordo');
+  const slots = { ust, alt, elbise: null, katman: null, dis: null, ayak: null, canta: c1 };
+  const o = L.swapOptions(slots, 'canta', { items: [ust, alt, c1, c2, c3], weather: W(15) });
+  assert(o.length === 2 && o[0].pct >= o[1].pct && o.every(x => x.item.id !== c1.id));
+});
+
+t('kışa uyarlama: etek gibi tarifi yalnızca kullanıcı onayladıysa gelir', () => {
+  const d = it('elbise', 'Pudra', { season: 'yaz', dressQ: { kolsuz: true, ince: true, etekOlur: false } });
+  const items = [d, it('katman', 'Bordo'), it('ust', 'Siyah'), it('ayak', 'Siyah', { bot: true }), it('dis', 'Bej')];
+  let r = L.winterRecipes(d, { items });
+  assert(!r.some(x => x.id === 'etek'));
+  d.dressQ.etekOlur = true;
+  r = L.winterRecipes(d, { items });
+  assert(r.some(x => x.id === 'etek' && x.parcalar.length === 1));
+  assert(r.find(x => x.id === 'katman').aciklama.includes('Kolsuz'));
+  const ids = r.find(x => x.id === 'corap').parcalar.map(p => p.item.id);
+  assert.strictEqual(new Set(ids).size, ids.length, 'aynı çizme iki kez gelmemeli');
+  const r2 = L.winterRecipes(d, { items: [d] });
+  assert(r2.every(x => x.eksik));
+});
+
+t('eksik parça ipucu', () => {
+  assert(L.missingHint([]).includes('üst'));
+  assert.strictEqual(L.missingHint([it('elbise', 'Siyah')]), null);
+  assert(L.missingHint([it('ust', 'Siyah')]).includes('alt'));
+});
+
+t('kullanım sayacı', () => {
+  const u = L.usage([{ date: '2026-11-01', parts: ['a', 'b'] }, { date: '2026-11-05', parts: ['a'] }]);
+  assert(u.a.count === 2 && u.a.last === '2026-11-05' && u.b.count === 1);
+});
+
+console.log('\n' + n + ' test geçti');

@@ -1,0 +1,139 @@
+name: APK Derle
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-derle
+  cancel-in-progress: true
+
+jobs:
+  derle:
+    name: Test + İmzalı APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Kodu al
+        uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle önbelleği
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package.json') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Paketler
+        run: |
+          set -o pipefail
+          npm install --no-audit --no-fund 2>&1 | tee ci-1-paket.log
+
+      - name: Testler ve yazı tipleri
+        run: |
+          set -o pipefail
+          { node scripts/testler.js && node scripts/hazirla.js; } 2>&1 | tee ci-2-test.log
+
+      - name: Android projesini hazırla
+        run: |
+          set -o pipefail
+          { npx cap add android && node scripts/android-yama.js && npx cap sync android; } 2>&1 | tee ci-3-android.log
+
+      - name: APK derle
+        run: |
+          set -o pipefail
+          cd android
+          chmod +x gradlew
+          # Maven sunucuları geçici hata verebilir: bekleyip 3 kez dene.
+          for deneme in 1 2 3; do
+            if ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee -a ../ci-4-derleme.log; then
+              exit 0
+            fi
+            echo "Deneme $deneme başarısız, 60 sn bekleniyor..."
+            sleep 60
+          done
+          exit 1
+
+      - name: Sabit anahtarla imzala
+        env:
+          AURA_IMZA_PAROLA: ${{ secrets.AURA_IMZA_PAROLA }}
+        run: |
+          set -o pipefail
+          {
+            if [ -z "$AURA_IMZA_PAROLA" ]; then
+              echo "::error::AURA_IMZA_PAROLA gizli değeri tanımlı değil. Settings > Secrets and variables > Actions bölümünden ekle."
+              exit 1
+            fi
+            base64 -d imza/aura.p12.b64 > "$RUNNER_TEMP/aura.p12"
+            BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            GIRDI=android/app/build/outputs/apk/release/app-release-unsigned.apk
+            VERSION=$(node -p "require('./package.json').version")
+            CIKTI="AuraDolap-v$VERSION.apk"
+            "$BT/zipalign" -f -p 4 "$GIRDI" "$RUNNER_TEMP/hizali.apk"
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/aura.p12" --ks-type PKCS12 --ks-key-alias aura \
+              --ks-pass env:AURA_IMZA_PAROLA --out "$CIKTI" "$RUNNER_TEMP/hizali.apk"
+            "$BT/apksigner" verify --print-certs "$CIKTI" | head -3
+            ls -la "$CIKTI"
+            echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          } 2>&1 | tee ci-5-imza.log
+
+      - name: Artifact olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: AuraDolap-v${{ env.APP_VERSION }}-b${{ github.run_number }}
+          path: AuraDolap-v${{ env.APP_VERSION }}.apk
+
+      - name: İndirme sayfasını (Release) güncelle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$APP_VERSION"
+          FILE="AuraDolap-v$APP_VERSION.apk"
+          TITLE="Aura Dolap v$APP_VERSION (derleme ${{ github.run_number }})"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file SURUM_NOTLARI.md
+          else
+            gh release create "$TAG" "$FILE" --title "$TITLE" --notes-file SURUM_NOTLARI.md --target "$GITHUB_SHA"
+          fi
+
+      - name: Derleme raporunu ci-rapor dalına yaz
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/rapor"
+          {
+            echo "derleme: ${{ github.run_number }}  commit: ${{ github.sha }}  sonuc: ${{ job.status }}"
+            for f in ci-*.log; do
+              [ -f "$f" ] || continue
+              echo "===== $f ====="
+              tail -n 250 "$f"
+            done
+          } > "$RUNNER_TEMP/rapor/son-derleme.txt"
+          cd "$RUNNER_TEMP/rapor"
+          git init -q
+          git checkout -q -b ci-rapor
+          git config user.name "aura-ci"
+          git config user.email "ci@users.noreply.github.com"
+          git add son-derleme.txt
+          git commit -qm "CI raporu #${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-rapor
