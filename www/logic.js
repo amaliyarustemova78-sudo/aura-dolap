@@ -30,6 +30,71 @@ GOOD[pk('Bordo', 'Pembe')] = 85; GOOD[pk('Bordo', 'Pudra')] = 92; GOOD[pk('Pembe
 GOOD[pk('Altın', 'Bordo')] = 88; GOOD[pk('Altın', 'Pudra')] = 80; GOOD[pk('Mor', 'Pudra')] = 70;
 GOOD[pk('Altın', 'Yeşil')] = 70; GOOD[pk('Haki', 'Yeşil')] = 60; GOOD[pk('Mavi', 'Sarı')] = 55;
 
+var MODES = { gunluk: 'Sıradan gün', okul: 'Okul', ders_prova: 'Dersten sonra prova', tam_prova: 'Tam gün prova', dugun: 'Düğün (görevli)', kamera: 'Kamera önü' };
+var LIGHT = ['Beyaz', 'Krem'];
+
+// Bir parçanın seçilen moda ve sıcaklığa uygunluğu: ok=false ise hiç önerilmez
+function modeCheck(it, mode, temp) {
+  var r = { ok: true, adj: 0, warn: null };
+  mode = mode || 'gunluk';
+  var mini = it.boy === 'mini' && (it.type === 'alt' || it.type === 'elbise');
+  if (mini && (mode === 'ders_prova' || mode === 'tam_prova' || mode === 'dugun')) r.ok = false;
+  if (it.dekolte && mode === 'dugun') r.ok = false;
+  if (it.spor) {
+    if (mode === 'dugun') r.ok = false;
+    else if (mode === 'tam_prova') r.adj += 30;
+    else if (mode === 'okul' || mode === 'kamera' || mode === 'ders_prova') r.adj -= 25;
+    else r.adj -= 8;
+  }
+  if (mode === 'tam_prova' && !it.spor) {
+    if (it.type === 'elbise') r.adj -= 20;
+    if (it.type === 'alt' && it.altTur === 'etek') r.adj -= 12;
+  }
+  if (mode === 'okul' || mode === 'ders_prova') {
+    if (it.type === 'katman') r.adj += 8;
+    if (it.type === 'alt' && it.altTur === 'etek' && mode === 'okul') r.adj += 6;
+  }
+  if (mode === 'dugun' && LIGHT.indexOf(it.color) >= 0 && ['ust', 'katman', 'alt', 'elbise', 'dis'].indexOf(it.type) >= 0) r.adj -= 20;
+  if (mode === 'kamera') {
+    if (it.desen === 'cizgili' || it.desen === 'desenli') { r.adj -= 15; r.warn = 'kamerada dalgalanma yapabilir'; }
+    if (it.parlak) { r.adj -= 8; r.warn = r.warn ? r.warn + ', ışıkta parlayabilir' : 'ışıkta parlayabilir'; }
+  }
+  if (it.kalinlik === 'kalin' && ['ust', 'katman', 'elbise', 'alt'].indexOf(it.type) >= 0) {
+    if (temp < 12) r.adj += 6; else if (temp >= 22) r.adj -= 15;
+  }
+  if (it.kalinlik === 'ince' && temp < 8 && (it.type === 'katman' || it.type === 'dis')) r.adj -= 8;
+  return r;
+}
+
+function pairKeys(ids) {
+  var out = [], a = ids.filter(Boolean).slice().sort();
+  for (var i = 0; i < a.length; i++) for (var j = i + 1; j < a.length; j++) out.push(a[i] + '+' + a[j]);
+  return out;
+}
+
+// Kullanıcının kayıtlarından öğrenilenler: sevdiği eşleşmeler, sevmedikleri, tarzından çıkardıkları
+function learn(logs, dislikes, removed) {
+  var like = {}, dis = {}, off = {};
+  (logs || []).forEach(function (l) {
+    var w = l.kaynak === 'ben' ? 3 : 1;
+    pairKeys(l.parts || []).forEach(function (k) { like[k] = (like[k] || 0) + w; });
+  });
+  (dislikes || []).forEach(function (d) { pairKeys(d.parts || []).forEach(function (k) { dis[k] = (dis[k] || 0) + 1; }); });
+  (removed || []).forEach(function (r) { if (r.reason === 'uymuyor') { var k = r.type + '|' + r.color; off[k] = (off[k] || 0) + 1; } });
+  return { like: like, dis: dis, off: off };
+}
+
+function learnAdj(ids, items, L) {
+  if (!L) return 0;
+  var adj = 0;
+  pairKeys(ids).forEach(function (k) {
+    if (L.like[k]) adj += Math.min(15, L.like[k] * 3);
+    if (L.dis[k]) adj -= 25 * L.dis[k];
+  });
+  items.forEach(function (it) { var c = L.off[it.type + '|' + it.color]; if (c) adj -= Math.min(18, 6 * c); });
+  return adj;
+}
+
 function isNeutral(c) { return NEUTRALS.indexOf(c) >= 0; }
 
 function colorScore(c1, c2) {
@@ -111,7 +176,9 @@ function suggest(ctx, ignoreRepeat) {
   var repeat = ctx.repeatDays || 7;
   var use = usage(ctx.logs);
   var fam = ctx.families || {};
-  var avail = ctx.items.filter(function (i) { return i.state === 'temiz'; });
+  var mode = ctx.mode || 'gunluk';
+  var avail = ctx.items.filter(function (i) { return i.state === 'temiz' && modeCheck(i, mode, temp).ok; });
+  function madj(it) { return modeCheck(it, mode, temp).adj; }
   function ofType(ts) { return avail.filter(function (i) { return ts.indexOf(i.type) >= 0; }); }
   var tops = ofType(['ust', 'katman']), alts = ofType(['alt']), dresses = ofType(['elbise']);
   var layers = ofType(['katman']), outers = ofType(['dis']), shoes = ofType(['ayak']), bags = ofType(['canta']);
@@ -171,11 +238,11 @@ function suggest(ctx, ignoreRepeat) {
     if (wantLayer && !soloLayerTop) {
       var cand = layers.filter(function (l) { return !b.ust || l.id !== b.ust.id; })
         .filter(function (l) { return seasonStatus(l, temp) !== 'no'; });
-      var bl = pickBest(cand, refs);
+      var bl = pickBest(cand, refs, madj);
       if (bl) { slots.katman = bl.item; layerScore = bl.score; flags.layered = true; }
     }
     if (temp < 12) {
-      var bo = pickBest(outers.filter(function (o) { return seasonStatus(o, temp) !== 'no'; }), refs);
+      var bo = pickBest(outers.filter(function (o) { return seasonStatus(o, temp) !== 'no'; }), refs, madj);
       if (bo) slots.dis = bo.item; else flags.noOuter = true;
     }
     if (needLayer && !slots.katman && !slots.dis) return; // yazlık parça üstüne bir şey almadan çıkmasın
@@ -187,7 +254,7 @@ function suggest(ctx, ignoreRepeat) {
 
     var allRefs = refs.concat(slots.katman ? [slots.katman.color] : []);
     var shoe = pickBest(shoes.filter(function (s) { return seasonStatus(s, temp) !== 'no'; }), allRefs,
-      function (s) { return (s.bot && (temp < 10 || rain || flags.needTights)) ? 10 : 0; });
+      function (s) { return ((s.bot && (temp < 10 || rain || flags.needTights)) ? 10 : 0) + madj(s) + (mode === 'tam_prova' && s.spor ? 20 : 0); });
     if (shoe) slots.ayak = shoe.item;
     var bag = pickBest(bags, allRefs.concat(slots.ayak ? [slots.ayak.color] : []));
     if (bag) slots.canta = bag.item;
@@ -199,8 +266,14 @@ function suggest(ctx, ignoreRepeat) {
     baseItems.forEach(function (it) { var f = fresh(it); fsum += f.f; if (f.recent) pen += 20; });
     var freshAvg = fsum / baseItems.length;
     var jitter = hash(String(ctx.seed || '') + key) % 10;
+    var modeAdj = 0, warns = [];
+    baseItems.concat(slots.katman ? [slots.katman] : []).forEach(function (it) { modeAdj += madj(it); });
+    Object.keys(slots).forEach(function (k) { var it = slots[k]; if (!it) return; var w = modeCheck(it, mode, temp).warn; if (w) warns.push({ name: it.name, warn: w }); });
+    flags.warns = warns;
+    var lAdj = learnAdj(baseItems.concat(slots.katman ? [slots.katman] : []).map(function (i) { return i.id; }), baseItems, ctx.learned);
+    flags.liked = lAdj >= 9;
     var score = baseScore * 0.5 + layerScore * 0.08 + (shoe ? shoe.score * 0.14 : 8) +
-      (bag ? bag.score * 0.08 : 4) + freshAvg + jitter - pen;
+      (bag ? bag.score * 0.08 : 4) + freshAvg + jitter - pen + modeAdj + lAdj;
     out.push({ slots: slots, score: score, flags: flags, key: key });
   });
 
@@ -221,7 +294,7 @@ function suggest(ctx, ignoreRepeat) {
 }
 
 function swapOptions(slots, slot, ctx) {
-  var temp = ctx.weather.temp;
+  var temp = ctx.weather.temp, mode = ctx.mode || 'gunluk';
   var types = SLOT_TYPES[slot];
   var curId = slots[slot] && slots[slot].id;
   var others = [];
@@ -230,7 +303,7 @@ function swapOptions(slots, slot, ctx) {
   var refs = others.map(function (i) { return i.color; });
   return ctx.items.filter(function (i) {
     return i.state === 'temiz' && types.indexOf(i.type) >= 0 && i.id !== curId &&
-      usedIds.indexOf(i.id) < 0 && seasonStatus(i, temp) !== 'no';
+      usedIds.indexOf(i.id) < 0 && seasonStatus(i, temp) !== 'no' && modeCheck(i, mode, temp).ok;
   }).map(function (i) { return { item: i, pct: clampPct(avgScore(i, refs)) }; })
     .sort(function (a, b) { return b.pct - a.pct; }).slice(0, 8);
 }
@@ -246,8 +319,8 @@ function missingHint(items) {
 
 function bestOf(items, filterFn, refs, n) {
   return items.filter(filterFn)
-    .map(function (i) { return { item: i, pct: clampPct(avgScore(i, refs)) }; })
-    .sort(function (a, b) { return b.pct - a.pct; }).slice(0, n || 3);
+    .map(function (i) { return { item: i, pct: clampPct(avgScore(i, refs)), k: i.kalinlik === 'kalin' ? 1 : 0 }; })
+    .sort(function (a, b) { return (b.k - a.k) || (b.pct - a.pct); }).slice(0, n || 3);
 }
 
 // Yazlık bir parçayı kışa taşıma tarifleri
@@ -295,7 +368,8 @@ function winterRecipes(it, ctx) {
 
 var api = {
   COLORS: COLORS, TYPES: TYPES, TYPE_SHORT: TYPE_SHORT, SEASONS: SEASONS, SLOT_TYPES: SLOT_TYPES,
-  SLOT_LABEL: SLOT_LABEL, SLOT_ORDER: SLOT_ORDER, NEUTRALS: NEUTRALS,
+  SLOT_LABEL: SLOT_LABEL, SLOT_ORDER: SLOT_ORDER, NEUTRALS: NEUTRALS, MODES: MODES,
+  modeCheck: modeCheck, learn: learn, pairKeys: pairKeys,
   colorScore: colorScore, dayStr: dayStr, daysBetween: daysBetween, usage: usage, seasonStatus: seasonStatus,
   suggest: suggest, swapOptions: swapOptions, missingHint: missingHint, winterRecipes: winterRecipes,
   clampPct: clampPct, baseKey: baseKey, baseKeyIds: baseKeyIds

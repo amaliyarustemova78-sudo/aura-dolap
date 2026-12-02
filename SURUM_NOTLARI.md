@@ -1,10 +1,8 @@
-## Aura Dolap 0.1.0 — ilk sürüm
+## Aura Dolap 0.2.0
 
-- **Dolabım:** Parçalar takım ailelerine göre gruplanır. Takımlar varsayılan olarak serbesttir; istersen bir takımı "hep birlikte öner" diye kilitleyebilirsin.
-- **Ekle:** Tek parça fotoğrafla ya da elle eklenir. Eski kombin fotoğraflarından parçaları kutu çizerek kırpıp ekleyebilirsin.
-- **Bugün:** Hava durumuna, son 7 günde giydiklerine ve renk uyumuna göre kombin önerir. Her parçayı uyum yüzdesiyle değiştirebilirsin.
-- **Kışa uyarla:** Yazlık elbise, etek ve üstler için dolabındaki gerçek parçalarla kışlık tarifler.
-- **Günlük:** "Bunu giyiyorum" ve "Kendi kombinimi giydim" kayıtları.
-- **Yedek:** Ayarlar'dan yedek alıp geri yükleyebilirsin. Uygulamayı silmeden önce mutlaka yedek al.
-
-Bilinen sınırlar: Fotoğraftan otomatik parça tanıma bu sürümde yok; parçayı sen kırpıp bilgilerini girersin. Uyum yüzdeleri basit renk kurallarıyla hesaplanır.
+- **Yapay zekayla parça tanıma:** Ayarlar'a Google AI Studio anahtarını yapıştır. Tek parça fotoğrafında tür, renk, kumaş (ince ya da kalın), boy ve desen otomatik dolar. Kombin fotoğrafında parçaları uygulama kendisi bulur; sen hangilerini ekleyeceğini seçersin.
+- **Bugün ne var?** Sıradan gün, Okul, Dersten sonra prova, Tam gün prova, Düğün (görevli), Kamera önü. Her mod kombini kendi kurallarıyla seçer.
+- **Çamaşır takibi:** Parçaya "Çamaşıra attım" de; temizlenene kadar önerilmez. Dolabım'da "Hepsi yıkandı" ile toplu temizle. Kendi kombinini kurarken çamaşırdaki parçayı seçersen uyarır.
+- **Öğrenme:** Kendi kurduğun kombinler öne çıkar. "Bunu sevmedim" dediğin eşleşmeler geriye düşer. "Başka bir şey" hiçbir şeyi cezalandırmaz.
+- **Kumaş:** Soğukta kalın, sıcakta ince parçalar öne çıkar.
+- **Çıkardığım parçalar:** Ayarlar'dan yanlışlıkla çıkardığın parçayı geri alabilirsin.

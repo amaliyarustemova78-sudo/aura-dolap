@@ -108,4 +108,53 @@ t('kullanım sayacı', () => {
   assert(u.a.count === 2 && u.a.last === '2026-11-05' && u.b.count === 1);
 });
 
+t('mod: düğünde mini etek ve dekolte yok, topuklu serbest, açık renk geride', () => {
+  const ust = it('ust', 'Siyah'), mini = it('alt', 'Siyah', { boy: 'mini', altTur: 'etek' }), midi = it('alt', 'Bordo', { boy: 'midi', altTur: 'etek' });
+  const dek = it('ust', 'Bordo', { dekolte: true }), topuk = it('ayak', 'Siyah', { topuk: true });
+  const r = L.suggest({ items: [ust, mini, midi, dek, topuk], logs: [], families: {}, today, weather: W(20), mode: 'dugun', seed: 'a' });
+  assert(r.length && r.every(o => o.slots.alt.id === midi.id && o.slots.ust.id === ust.id && o.slots.ayak.id === topuk.id));
+  assert(L.modeCheck(it('ust', 'Beyaz'), 'dugun', 20).adj < 0);
+});
+
+t('mod: tam gün provada spor parçalar öne, dersten sonra provada mini yok', () => {
+  const ust = it('ust', 'Gri', { spor: true }), tayt = it('alt', 'Siyah', { spor: true, altTur: 'pantolon' }), etek = it('alt', 'Siyah', { altTur: 'etek', boy: 'midi' });
+  const gom = it('ust', 'Beyaz');
+  const r = L.suggest({ items: [ust, tayt, etek, gom], logs: [], families: {}, today, weather: W(20), mode: 'tam_prova', seed: 'a' });
+  assert(r[0].slots.alt.id === tayt.id && r[0].slots.ust.id === ust.id);
+  assert(!L.modeCheck(it('alt', 'Siyah', { boy: 'mini' }), 'ders_prova', 20).ok);
+  const r2 = L.suggest({ items: [ust, tayt, etek, gom], logs: [], families: {}, today, weather: W(20), mode: 'okul', seed: 'a' });
+  assert(r2[0].slots.alt.id === etek.id);
+});
+
+t('mod: kamera önünde desen ve parlaklık uyarısı, düğünde uyarı yok', () => {
+  const p = it('ust', 'Beyaz', { desen: 'cizgili', parlak: true }), a = it('alt', 'Siyah');
+  const r = L.suggest({ items: [p, a], logs: [], families: {}, today, weather: W(20), mode: 'kamera', seed: 'a' });
+  assert(r[0].flags.warns.length === 1 && /dalgalanma/.test(r[0].flags.warns[0].warn) && /parlayabilir/.test(r[0].flags.warns[0].warn));
+  const r2 = L.suggest({ items: [p, a], logs: [], families: {}, today, weather: W(20), mode: 'dugun', seed: 'a' });
+  assert(r2[0].flags.warns.length === 0);
+});
+
+t('öğrenme: kendi kombinim öne çıkar, sevmedim geriye düşer, başka bir şey etkisiz', () => {
+  const u1 = it('ust', 'Siyah'), u2 = it('ust', 'Siyah'), a1 = it('alt', 'Siyah'), a2 = it('alt', 'Siyah');
+  const items = [u1, u2, a1, a2];
+  const logs = [{ date: '2026-10-01', parts: [u2.id, a2.id], slots: { ust: u2.id, alt: a2.id }, kaynak: 'ben' }];
+  const learned = L.learn(logs, [], []);
+  const r = L.suggest({ items, logs, families: {}, today, weather: W(20), learned, seed: 'q' });
+  assert.strictEqual(r[0].key, L.baseKeyIds({ ust: u2.id, alt: a2.id }));
+  const learned2 = L.learn(logs, [{ parts: [u2.id, a2.id] }, { parts: [u2.id, a2.id] }], []);
+  const r2 = L.suggest({ items, logs, families: {}, today, weather: W(20), learned: learned2, seed: 'q' });
+  assert.notStrictEqual(r2[0].key, L.baseKeyIds({ ust: u2.id, alt: a2.id }));
+});
+
+t('kumaş: soğukta kalın, sıcakta ince öne çıkar', () => {
+  assert(L.modeCheck(it('ust', 'Gri', { kalinlik: 'kalin' }), 'gunluk', 5).adj > 0);
+  assert(L.modeCheck(it('ust', 'Gri', { kalinlik: 'kalin' }), 'gunluk', 26).adj < 0);
+});
+
+t('çamaşırdaki parça önerilmez', () => {
+  const items = [it('ust', 'Beyaz'), it('alt', 'Siyah', { state: 'kirli' }), it('alt', 'Bej')];
+  const r = L.suggest({ items, logs: [], families: {}, today, weather: W(20), seed: 'a' });
+  assert(r.every(o => o.slots.alt.color === 'Bej'));
+});
+
 console.log('\n' + n + ' test geçti');
