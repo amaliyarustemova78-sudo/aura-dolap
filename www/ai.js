@@ -22,17 +22,19 @@ function fieldGuide() {
     '- dekolte: true/false (derin yaka, sırt dekolteli, çok açık).',
     '- spor: true/false (tayt, eşofman, spor sütyen, spor üst, spor ayakkabı).',
     '- bot: true/false (yalnızca ayakkabıda: çizme ya da bot ise true).',
-    '- topuk: true/false (yalnızca ayakkabıda).'
+    '- topuk: true/false (yalnızca ayakkabıda).',
+    '- aksTur: ' + Object.keys(L.AKS_TUR).join(' | ') + ' | null. Yalnızca type=aksesuar için.',
+    '- metal: altin | gumus | yok | null. Yalnızca aksesuar için; metal parçası yoksa yok.'
   ].join('\n');
 }
 
 function promptSingle() {
   return 'Bu fotoğrafta tek bir giysi ya da aksesuar var. Onu tanımla ve yalnızca JSON döndür: ' +
-    '{"name":..,"type":..,"color":..,"season":..,"kalinlik":..,"boy":..,"altTur":..,"desen":..,"parlak":..,"dekolte":..,"spor":..,"bot":..,"topuk":..}\n' + fieldGuide();
+    '{"name":..,"type":..,"color":..,"season":..,"kalinlik":..,"boy":..,"altTur":..,"desen":..,"parlak":..,"dekolte":..,"spor":..,"bot":..,"topuk":..,"aksTur":..,"metal":..}\n' + fieldGuide();
 }
 function promptOutfit() {
-  return 'Bu bir kombin fotoğrafı. Fotoğrafta görünen her giysi, ayakkabı ve çantayı ayrı ayrı bul. Takı, saat, telefon ve vücut parçalarını alma. ' +
-    'Aynı parçayı iki kez yazma. Yalnızca JSON döndür: {"items":[{"name":..,"type":..,"color":..,"season":..,"kalinlik":..,"boy":..,"altTur":..,"desen":..,"parlak":..,"dekolte":..,"spor":..,"bot":..,"topuk":..,"box":[ymin,xmin,ymax,xmax]}]}. ' +
+  return 'Bu bir kombin fotoğrafı. Fotoğrafta görünen her giysi, ayakkabı ve çantayı ayrı ayrı bul. Telefon ve vücut parçalarını alma; belirgin küpe, kolye, saat, kemer ve şalları aksesuar olarak al. ' +
+    'Aynı parçayı iki kez yazma. Yalnızca JSON döndür: {"items":[{"name":..,"type":..,"color":..,"season":..,"kalinlik":..,"boy":..,"altTur":..,"desen":..,"parlak":..,"dekolte":..,"spor":..,"bot":..,"topuk":..,"aksTur":..,"metal":..,"box":[ymin,xmin,ymax,xmax]}]}. ' +
     'box, parçanın fotoğraftaki yeridir; 0-1000 arası ölçekte tam sayılar.\n' + fieldGuide();
 }
 
@@ -55,6 +57,8 @@ function clean(o) {
     bot: type === 'ayak' && bool(o.bot), topuk: type === 'ayak' && bool(o.topuk)
   };
   if (r.altTur === 'pantolon') r.boy = '';
+  r.aksTur = type === 'aksesuar' ? pick(o.aksTur, Object.keys(L.AKS_TUR), '') : '';
+  r.metal = type === 'aksesuar' ? pick(o.metal, ['altin', 'gumus', 'yok'], 'yok') : '';
   if (Array.isArray(o.box) && o.box.length === 4) r.box = o.box.map(function (n) { return Math.max(0, Math.min(1000, +n || 0)); });
   return r;
 }

@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 var L = window.AuraLogic;
-var VERSION = '0.4.0';
+var VERSION = '0.5.0';
 var AI = window.AuraAI;
 var STATE_LABEL = { temiz: 'Temiz', kirli: 'Çamaşırda', utu: 'Ütü bekliyor' };
 
@@ -47,9 +47,9 @@ var DB = {
   }
 };
 
-var S = { items: [], logs: [], families: {}, removed: [], dislikes: [], plans: {}, settings: { name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null } };
+var S = { items: [], logs: [], families: {}, removed: [], dislikes: [], plans: {}, trips: [], packCustom: { added: [], removed: [] }, settings: { name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null } };
 var P = {}; // küçük fotoğraflar
-var UI = { tab: 'today', q: '', type: '', form: null, opics: null, weather: null, manualTemp: null, mode: 'gunluk', fc: {}, fcBusy: {}, calDay: null, plan: null, today: { ranked: [], idx: 0, slots: null, key: '' } };
+var UI = { tab: 'today', q: '', type: '', form: null, opics: null, weather: null, manualTemp: null, mode: 'gunluk', must: null, calView: null, fc: {}, fcBusy: {}, calDay: null, plan: null, today: { ranked: [], idx: 0, slots: null, key: '' } };
 var saveTimer;
 function save() { return DB.set('kv', 'state', S).catch(function () { toast('Kaydedemedim. Depolama dolu olabilir.'); }); }
 
@@ -99,9 +99,9 @@ function placeOf(plan) {
 // 16 günlük tahmin: her gün için sabah (08), öğle (13), akşam (18) ortalaması
 function ensureForecast(pl) {
   var c = UI.fc[pl.key];
-  if ((c && c._day === todayStr()) || UI.fcBusy[pl.key]) return;
-  UI.fcBusy[pl.key] = true;
-  fetch('https://api.open-meteo.com/v1/forecast?latitude=' + pl.lat + '&longitude=' + pl.lon + '&hourly=temperature_2m,precipitation_probability&timezone=auto&forecast_days=16')
+  if (c && c._day === todayStr()) return Promise.resolve();
+  if (UI.fcBusy[pl.key]) return UI.fcBusy[pl.key];
+  return UI.fcBusy[pl.key] = fetch('https://api.open-meteo.com/v1/forecast?latitude=' + pl.lat + '&longitude=' + pl.lon + '&hourly=temperature_2m,precipitation_probability&timezone=auto&forecast_days=16')
     .then(function (r) { return r.json(); }).then(function (j) {
       var out = { _day: todayStr() }, H = j.hourly, by = {};
       H.time.forEach(function (t, i) { var d = t.slice(0, 10), h = +t.slice(11, 13); (by[d] = by[d] || {})[h] = { t: H.temperature_2m[i], p: H.precipitation_probability[i] }; });
@@ -139,7 +139,7 @@ function planRecent(date) {
 }
 function ctx() {
   return { items: S.items, logs: S.logs, families: S.families, today: L.dayStr(new Date()), weather: curWeather(), repeatDays: S.settings.repeatDays, seed: L.dayStr(new Date()),
-    mode: UI.mode, learned: L.learn(S.logs, S.dislikes, S.removed), extraRecent: planRecent(todayStr()) };
+    mode: UI.mode, learned: L.learn(S.logs, S.dislikes, S.removed), extraRecent: planRecent(todayStr()), mustInclude: UI.must };
 }
 function ctxFor(date) {
   if (date === todayStr()) return ctx();
@@ -155,12 +155,12 @@ function resolveSlots(ids) {
 function slotIds(sl) { var o = {}; Object.keys(sl).forEach(function (k) { if (sl[k]) o[k] = sl[k].id; }); return o; }
 function ensureToday() {
   var w = curWeather();
-  var key = [JSON.stringify(S.plans[todayStr()] || null), S.items.length, S.items.map(function (i) { return i.id + i.state + (i.boy || '') + (i.spor ? 1 : 0); }).join(','), S.logs.length, w.temp, JSON.stringify(S.families), UI.mode, S.dislikes.length, S.removed.length].join('#');
+  var key = [UI.must, JSON.stringify(S.plans[todayStr()] || null), S.items.length, S.items.map(function (i) { return i.id + i.state + (i.boy || '') + (i.spor ? 1 : 0); }).join(','), S.logs.length, w.temp, JSON.stringify(S.families), UI.mode, S.dislikes.length, S.removed.length].join('#');
   if (UI.today.key === key) return;
   UI.today.key = key; UI.today.idx = 0;
   UI.today.ranked = L.missingHint(S.items) ? [] : L.suggest(ctx());
   var tp = S.plans[todayStr()], ps = tp && resolveSlots(tp.slots);
-  if (ps) UI.today.ranked.unshift({ slots: ps, flags: { planned: true, warns: [] }, key: L.baseKeyIds(tp.slots) });
+  if (ps && !UI.must) UI.today.ranked.unshift({ slots: ps, flags: { planned: true, warns: [] }, key: L.baseKeyIds(tp.slots) });
   resetSlots();
 }
 function resetSlots() {
@@ -186,6 +186,8 @@ function noteFor(o, w) {
   (f.warns || []).forEach(function (x) { n.push('Dikkat: <b>' + esc(x.name) + '</b> ' + esc(x.warn) + '.'); });
   if (f.liked) n.push('Bu eşleşmeyi daha önce sevdiğini biliyorum.');
   if (f.planned) n.unshift('Bu kombini takvimde önceden planlamıştın.');
+  var mi = UI.must && getItem(UI.must);
+  if (mi) n.unshift('Uzun süredir giymediğin <b>' + esc(mi.name) + '</b> ile kurdum.');
   return n;
 }
 
@@ -212,6 +214,7 @@ function viewToday() {
   var hint = L.missingHint(S.items);
   if (hint) return '<div class="bubble">' + hint + '</div><div class="row"><button class="btn" data-act="goto" data-tab="add">Parça ekle</button></div>';
   var o = curOutfit(), w = curWeather(), h = modeRow();
+  if (UI.must) h += '<div class="row"><button class="btn alt sm" data-act="must-off">Normal önerilere dön</button></div>';
   var todayLog = S.logs.filter(function (l) { return l.date === L.dayStr(new Date()); })[0];
   if (todayLog) {
     h += '<div class="bubble">Bugün için kaydettin: ' + todayLog.parts.map(function (id) { var it = getItem(id); return it ? '<b>' + esc(it.name) + '</b>' : ''; }).filter(Boolean).join(', ') + '.</div>';
@@ -250,6 +253,15 @@ function tile(it) {
   if (it.season === 'yaz') tags += '<span class="tag">Yazlık</span>'; else if (it.season === 'kis') tags += '<span class="tag">Kışlık</span>';
   return '<button class="tile" data-act="item" data-id="' + it.id + '"><div class="ph" style="' + thumbStyle(it) + '"></div><div class="cap"><b>' + esc(it.name) + '</b><small>' + L.TYPE_SHORT[it.type] + ' · ' + esc(it.color) + '</small><div>' + tags + '</div></div></button>';
 }
+function forgotten() {
+  var u = L.usage(S.logs), t = todayStr();
+  return S.items.filter(function (it) {
+    if (it.state !== 'temiz' || it.type === 'aksesuar') return false;
+    var x = u[it.id];
+    if (x) return L.daysBetween(x.last, t) >= 45;
+    return it.added ? L.daysBetween(it.added, t) >= 21 : S.logs.length >= 5;
+  }).sort(function (a, b) { var ua = u[a.id], ub = u[b.id]; return (ua ? ua.last : '0') < (ub ? ub.last : '0') ? -1 : 1; });
+}
 function viewCloset() {
   if (!S.items.length) return emptyCloset();
   var h = '<h2>Dolabım</h2><p class="sub">' + S.items.length + ' parça. Takımlar birbirine bağlı değil, her parça kendi başına kombine girer.</p>';
@@ -258,6 +270,11 @@ function viewCloset() {
     h += '<div class="bubble"><b>' + [nK ? 'Çamaşırda ' + nK + ' parça' : '', nU ? 'Ütü bekleyen ' + nU + ' parça' : ''].filter(Boolean).join(', ') + '</b> var. Bunlar temizlenene kadar önermiyorum.' +
       '<div class="row" style="margin-bottom:0"><button class="btn alt sm" data-act="ftype" data-t="__bakim">Göster</button>' +
       (nK ? '<button class="btn sm" data-act="wash-all">Hepsi yıkandı</button>' : '') + (nU ? '<button class="btn alt sm" data-act="iron-all">Hepsi ütülendi</button>' : '') + '</div></div>';
+  }
+  var fg = forgotten();
+  if (fg.length) {
+    h += '<div class="recipe"><h3>Uzun süredir giymediklerin</h3><p class="sub small">Bunlardan biriyle kombin kurmamı ister misin?</p><div class="mini">' +
+      fg.slice(0, 8).map(function (it) { return '<button class="m" style="background:none;border:0;cursor:pointer;color:inherit" data-act="must" data-id="' + it.id + '"><div class="thumb" style="' + thumbStyle(it) + '"></div>' + esc(it.name) + '</button>'; }).join('') + '</div></div>';
   }
   h += '<input type="search" id="q" placeholder="Parça ara" value="' + esc(UI.q) + '" aria-label="Parça ara"><div class="chips">';
   h += '<button class="chip" data-act="ftype" data-t="" aria-pressed="' + (UI.type === '') + '">Hepsi</button>';
@@ -297,7 +314,7 @@ function chipGroup(label, key, opts, cur) {
     return '<button type="button" class="chip" data-act="fset" data-k="' + key + '" data-v="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>';
 }
 function applyAI(f, r) {
-  ['type', 'color', 'season', 'kalinlik', 'boy', 'altTur', 'desen', 'parlak', 'dekolte', 'spor', 'bot', 'topuk'].forEach(function (k) { f[k] = r[k]; });
+  ['type', 'color', 'season', 'kalinlik', 'boy', 'altTur', 'desen', 'parlak', 'dekolte', 'spor', 'bot', 'topuk', 'aksTur', 'metal'].forEach(function (k) { f[k] = r[k]; });
   if (!f.nameTouched) f.name = r.name;
   if (r.type === 'elbise' && r.kalinlik === 'ince') f.dressQ.ince = true;
 }
@@ -333,6 +350,10 @@ function viewForm() {
     h += '<label class="check"><input type="checkbox" data-f="parlak"' + (f.parlak ? ' checked' : '') + '><span>Parlak kumaş (saten, ipek görünümlü, payet)</span></label>';
     h += '<label class="check"><input type="checkbox" data-f="dekolte"' + (f.dekolte ? ' checked' : '') + '><span>Dekolteli</span></label>';
     h += '<label class="check"><input type="checkbox" data-f="spor"' + (f.spor ? ' checked' : '') + '><span>Spor ya da rahat parça (tayt, eşofman, spor üst)</span></label>';
+  }
+  if (f.type === 'aksesuar') {
+    h += chipGroup('Ne tür aksesuar?', 'aksTur', Object.keys(L.AKS_TUR).map(function (k) { return [k, L.AKS_TUR[k]]; }), f.aksTur);
+    h += chipGroup('Metal tonu', 'metal', Object.keys(L.METAL).map(function (k) { return [k, L.METAL[k]]; }), f.metal || 'yok');
   }
   if (f.type === 'ayak') {
     h += '<label class="check"><input type="checkbox" data-f="bot"' + (f.bot ? ' checked' : '') + '><span>Çizme ya da bot (soğuk ve yağmurlu günlerde öne çıkar)</span></label>';
@@ -421,8 +442,10 @@ function planChanged() { if (UI.plan) UI.plan.edited = true; }
 function wText(w) { return w.known ? (w.tMorning != null && w.tAfternoon != null ? w.tMorning + '° / ' + w.tAfternoon + '°' : w.temp + '°') + (w.rain ? ', yağmur ihtimali' : '') : 'hava tahmini yok'; }
 function dirtyIn(slots) { return Object.keys(slots || {}).map(function (k) { return getItem(slots[k]); }).filter(function (i) { return i && i.state !== 'temiz'; }); }
 function viewCal() {
+  if (UI.calView === 'trip') return viewTrip();
+  if (UI.calView === 'trips') return viewTrips();
   if (UI.calDay) return viewCalDay();
-  var h = '<h2>Takvim</h2><p class="sub">Önümüzdeki 14 gün. Bir güne dokun, o günün modunu, gideceğin yeri ve kombinini ayarla.</p>';
+  var h = '<div class="row" style="justify-content:space-between;margin-top:0"><h2 style="margin:0">Takvim</h2><button class="btn sm" data-act="trips">Valiz hazırla</button></div><p class="sub">Önümüzdeki 14 gün. Bir güne dokun, o günün modunu, gideceğin yeri ve kombinini ayarla.</p>';
   for (var i = 0; i < 14; i++) {
     var date = addDays(i), p = S.plans[date] || {}, w = weatherFor(date, p), sl = resolveSlots(p.slots);
     var tags = [i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : '', MODE_SHORT[p.mode || 'gunluk'], p.city || ''].filter(Boolean);
@@ -494,6 +517,7 @@ function render() {
   window.scrollTo(0, scroll);
 }
 function go(tab, push) {
+  if (tab !== 'cal') { UI.calView = null; }
   UI.tab = tab; if (tab !== 'add') { UI.form = null; }
   if (push !== false) history.pushState({ tab: tab }, '');
   render(); window.scrollTo(0, 0);
@@ -516,7 +540,7 @@ function swapSheet(slot, tg) {
 }
 function ownSheet() {
   var h = '<h3>Bugün ne giydin?</h3><p class="sub small">Giydiklerini seç. Bu seçimler önerilerimi senin zevkine göre şekillendirir.</p>';
-  ['ust', 'katman', 'alt', 'elbise', 'dis', 'ayak', 'canta'].forEach(function (sl) {
+  ['ust', 'katman', 'alt', 'elbise', 'dis', 'ayak', 'canta', 'aks1', 'aks2'].forEach(function (sl) {
     var list = S.items.filter(function (i) { return L.SLOT_TYPES[sl].indexOf(i.type) >= 0; });
     if (!list.length) return;
     h += '<label class="l" for="o-' + sl + '">' + L.SLOT_LABEL[sl] + '</label><select id="o-' + sl + '" data-own="' + sl + '"><option value="">Yok</option>' + list.map(function (i) { return '<option value="' + i.id + '">' + esc(i.name) + (i.state !== 'temiz' ? ' (' + STATE_LABEL[i.state].toLocaleLowerCase('tr') + ')' : '') + '</option>'; }).join('') + '</select>';
@@ -609,6 +633,98 @@ function cropResult() {
   return out.toDataURL('image/jpeg', 0.9);
 }
 
+/* ---------- valiz ---------- */
+function addDaysTo(date, n) { var p = date.split('-'); var d = new Date(+p[0], p[1] - 1, +p[2]); d.setDate(d.getDate() + n); return L.dayStr(d); }
+function viewTrips() {
+  var h = '<div class="row" style="margin-top:0"><button class="btn alt sm" data-act="trip-back">Takvime dön</button></div><h2>Valiz</h2>';
+  h += '<p class="sub">Gideceğin yeri, tarihi ve kaç gün kalacağını yaz. Kombinleri ve eşya listesini ben hazırlayayım.</p>';
+  var f = UI.tripForm || (UI.tripForm = { start: addDays(1), days: 3, mode: 'gunluk', city: null });
+  h += '<div class="recipe"><h3>Yeni valiz</h3>';
+  h += '<label class="l" for="t-city">Nereye?</label><div class="row" style="margin:0"><input type="text" id="t-city" placeholder="Şehir yaz" value="' + esc(f.city ? f.city.name : (f.q || '')) + '" style="flex:1"><button class="btn alt sm" data-act="trip-city-find">Ara</button></div>';
+  (UI.tripCities || []).forEach(function (c, i) { h += '<button class="opt" data-act="trip-city-pick" data-i="' + i + '">' + esc(c.name) + (c.sub ? ' · ' + esc(c.sub) : '') + '</button>'; });
+  if (f.city) h += '<p class="small sub">' + esc(f.city.name) + ' seçildi.</p>';
+  h += '<label class="l" for="t-start">Ne zaman gidiyorsun?</label><input type="date" id="t-start" value="' + f.start + '" min="' + todayStr() + '">';
+  h += '<label class="l" for="t-days">Kaç gün kalacaksın?</label><select id="t-days">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14].map(function (n) { return '<option value="' + n + '"' + (f.days === n ? ' selected' : '') + '>' + n + ' gün</option>'; }).join('') + '</select>';
+  h += '<label class="l" for="t-mode">Ne için gidiyorsun?</label><select id="t-mode">' + Object.keys(L.MODES).map(function (m) { return '<option value="' + m + '"' + (f.mode === m ? ' selected' : '') + '>' + (m === 'gunluk' ? 'Gezmek ya da ziyaret' : L.MODES[m]) + '</option>'; }).join('') + '</select>';
+  h += '<div class="row"><button class="btn" data-act="trip-make"' + (UI.tripBusy ? ' disabled' : '') + '>' + (UI.tripBusy ? 'Hazırlıyorum…' : 'Valizi hazırla') + '</button></div></div>';
+  var list = (S.trips || []).slice().sort(function (a, b) { return a.start < b.start ? -1 : 1; });
+  if (list.length) {
+    h += '<h3 style="margin-top:20px">Valizlerin</h3>';
+    list.forEach(function (t) {
+      var all = t.items.length + t.clothes.length, done = t.items.filter(function (x) { return x.done; }).length + t.clothes.filter(function (x) { return x.done; }).length;
+      h += '<button class="log" style="width:100%;text-align:left;cursor:pointer;display:block" data-act="trip-open" data-id="' + t.id + '"><b>' + esc(t.city) + '</b><p class="small sub" style="margin:2px 0 0">' + fmtDate(t.start) + ', ' + t.days + ' gün · ' + done + '/' + all + ' hazır</p></button>';
+    });
+  }
+  return h;
+}
+function tripById(id) { return (S.trips || []).filter(function (t) { return t.id === id; })[0]; }
+function viewTrip() {
+  var t = tripById(UI.tripId); if (!t) { UI.calView = 'trips'; return viewTrips(); }
+  var all = t.items.length + t.clothes.length, done = t.items.filter(function (x) { return x.done; }).length + t.clothes.filter(function (x) { return x.done; }).length;
+  var h = '<div class="row" style="margin-top:0"><button class="btn alt sm" data-act="trip-list">Valizlere dön</button></div>';
+  h += '<h2>' + esc(t.city) + '</h2><p class="sub">' + fmtDate(t.start) + ' ile ' + fmtDate(addDaysTo(t.start, t.days - 1)) + ' arası, ' + t.days + ' gün' + (t.wtext ? ' · ' + esc(t.wtext) : '') + '</p>';
+  h += '<div class="bubble"><b>' + done + ' / ' + all + '</b> hazır.' + (done === all && all ? ' Valizin tamam, iyi yolculuklar!' : '') + '</div>';
+  h += '<h3>Kıyafetler</h3><p class="sub small">' + t.clothes.length + ' parçayla ' + t.days + ' günlük kombin çıkıyor.</p>';
+  t.clothes.forEach(function (c, i) {
+    var it = getItem(c.id); if (!it) return;
+    h += '<label class="slot" style="cursor:pointer"><input type="checkbox" data-trip-c="' + i + '"' + (c.done ? ' checked' : '') + ' style="width:24px;height:24px;accent-color:var(--accent)"><div class="thumb" style="width:52px;height:52px;' + thumbStyle(it) + '"></div><div class="t"><b>' + esc(it.name) + '</b><small>' + c.n + ' günde giyeceksin' + (it.state !== 'temiz' ? ' · şu an ' + STATE_LABEL[it.state].toLocaleLowerCase('tr') : '') + '</small></div></label>';
+  });
+  var cats = [];
+  t.items.forEach(function (x) { if (cats.indexOf(x.cat) < 0) cats.push(x.cat); });
+  cats.forEach(function (cat) {
+    h += '<h3 style="margin-top:18px">' + esc(cat) + '</h3>';
+    t.items.forEach(function (x, i) {
+      if (x.cat !== cat) return;
+      h += '<div class="check" style="justify-content:space-between;align-items:center"><label style="display:flex;gap:10px;align-items:center;flex:1;cursor:pointer"><input type="checkbox" data-trip-i="' + i + '"' + (x.done ? ' checked' : '') + '><span' + (x.done ? ' style="text-decoration:line-through;opacity:.6"' : '') + '>' + esc(x.text) + '</span></label><button class="iconbtn" data-act="trip-del" data-i="' + i + '" aria-label="Listeden çıkar">×</button></div>';
+    });
+  });
+  h += '<label class="l" for="t-add">Listeye ekle</label><div class="row" style="margin:0"><input type="text" id="t-add" placeholder="Örn. takma kirpik" style="flex:1"><button class="btn alt sm" data-act="trip-add">Ekle</button></div>';
+  h += '<label class="check"><input type="checkbox" id="t-add-all"><span>Bundan sonraki valizlere de ekle</span></label>';
+  h += '<h3 style="margin-top:18px">Gün gün kombinler</h3>';
+  t.plan.forEach(function (d, i) {
+    var sl = resolveSlots(d.slots);
+    h += '<div class="log"><div class="row" style="margin:0;justify-content:space-between"><b>' + (i + 1) + '. gün · ' + fmtDate(d.date) + '</b>' + (sl ? '<button class="btn alt sm" data-act="trip-card" data-i="' + i + '">Kart</button>' : '') + '</div>' +
+      (sl ? '<div class="parts">' + L.SLOT_ORDER.map(function (k) { return sl[k] ? '<div class="thumb" style="' + thumbStyle(sl[k]) + '" title="' + esc(sl[k].name) + '"></div>' : ''; }).join('') + '</div>' : '<p class="small sub">Bu gün için kombin çıkaramadım.</p>') + '</div>';
+  });
+  h += '<p class="small sub">Bu kombinler takvimine de işlendi; günü gelince Takvim’den değiştirebilirsin.</p>';
+  h += '<button class="btn danger sm" data-act="trip-remove">Bu valizi sil</button>';
+  return h;
+}
+function makeTrip() {
+  var f = UI.tripForm;
+  f.start = $('#t-start').value || f.start; f.days = +$('#t-days').value; f.mode = $('#t-mode').value;
+  if (!f.city) { toast('Önce gideceğin şehri ara ve seç.'); return; }
+  if (f.start < todayStr()) { toast('Başlangıç tarihi geçmişte olamaz.'); return; }
+  var pl = { key: f.city.lat.toFixed(2) + ',' + f.city.lon.toFixed(2), lat: f.city.lat, lon: f.city.lon, city: f.city.name };
+  UI.tripBusy = true; render();
+  Promise.resolve(ensureForecast(pl)).then(function () {
+    var fc = UI.fc[pl.key] || {}, prefer = {}, recent = [], plan = [], count = {}, temps = [], rain = false, known = 0;
+    for (var d = 0; d < f.days; d++) {
+      var date = addDaysTo(f.start, d), w = fc[date] ? Object.assign({}, fc[date]) : { temp: 14, tMorning: 14, tAfternoon: 14, rain: false, known: false };
+      if (w.known) { known++; temps.push(w.tMorning, w.tAfternoon); if (w.rain) rain = true; }
+      var c = { items: S.items, logs: S.logs, families: S.families, today: date, weather: w, repeatDays: S.settings.repeatDays, seed: date + f.city.name,
+        mode: f.mode, learned: L.learn(S.logs, S.dislikes, S.removed), extraRecent: recent.concat(planRecent(date)), allowDirty: L.daysBetween(todayStr(), date) >= 2, preferIds: prefer };
+      var r = L.missingHint(S.items) ? [] : L.suggest(c), o = r[0];
+      var ids = o ? slotIds(o.slots) : null;
+      plan.push({ date: date, slots: ids });
+      if (ids) {
+        recent.push(L.baseKeyIds(ids));
+        Object.keys(ids).forEach(function (k) { prefer[ids[k]] = 1; count[ids[k]] = (count[ids[k]] || 0) + 1; });
+        if (!S.plans[date] || !S.plans[date].slots) S.plans[date] = Object.assign(S.plans[date] || {}, { slots: ids, city: f.city.name, lat: f.city.lat, lon: f.city.lon, mode: f.mode === 'gunluk' ? undefined : f.mode });
+      }
+    }
+    var wsum = { min: temps.length ? Math.min.apply(null, temps) : 10, max: temps.length ? Math.max.apply(null, temps) : 15, rain: rain };
+    var t = { id: uid(), city: f.city.name, lat: f.city.lat, lon: f.city.lon, start: f.start, days: f.days, mode: f.mode, plan: plan,
+      clothes: Object.keys(count).map(function (id) { return { id: id, n: count[id], done: false }; }).sort(function (a, b) { return b.n - a.n; }),
+      items: L.packingList(f.days, wsum, f.mode, S.packCustom).map(function (x) { return Object.assign(x, { done: false }); }),
+      wtext: known ? wsum.min + '° ile ' + wsum.max + '° arası' + (rain ? ', yağmur ihtimali var' : '') : 'hava tahmini henüz yok' };
+    S.trips = (S.trips || []).concat([t]);
+    UI.tripBusy = false; UI.tripForm = null; UI.tripCities = null; UI.tripId = t.id; UI.calView = 'trip'; UI.today.key = '';
+    save(); render(); window.scrollTo(0, 0);
+    toast('Valizin hazır.');
+  }).catch(function () { UI.tripBusy = false; render(); toast('Valizi hazırlayamadım, bir daha dene.'); });
+}
+
 /* ---------- kombin kartı ---------- */
 var CUT = {};
 function dropCut(id) { delete CUT[id]; return DB.del('cutouts', id).catch(function () {}); }
@@ -693,7 +809,7 @@ function importBackup(text) {
     Object.keys(j.thumbs || {}).forEach(function (k) { ops.push(DB.set('thumbs', k, j.thumbs[k])); });
     return Promise.all(ops);
   }).then(function () {
-    S = Object.assign({ items: [], logs: [], families: {}, removed: [], dislikes: [], plans: {}, settings: S.settings }, j.state);
+    S = Object.assign({ items: [], logs: [], families: {}, removed: [], dislikes: [], plans: {}, trips: [], packCustom: { added: [], removed: [] }, settings: S.settings }, j.state);
     S.settings = Object.assign({ name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null }, S.settings);
     P = j.thumbs || {}; UI.today.key = ''; applyTheme(); return save();
   }).then(function () { closeSheet(); render(); renderHeader(); toast('Yedek yüklendi, dolabın geri geldi.'); });
@@ -713,7 +829,10 @@ function demoItems() {
     d(14, 'Siyah deri çanta', 'canta', 'Siyah'), d(15, 'Bordo çanta', 'canta', 'Bordo'),
     d(16, 'Bej kaban', 'dis', 'Bej', { season: 'kis', kalinlik: 'kalin' }), d(17, 'Gri hırka', 'katman', 'Gri', { season: 'kis', kalinlik: 'kalin' }),
     d(18, 'Siyah tayt', 'alt', 'Siyah', { spor: true, altTur: 'pantolon' }), d(19, 'Gri spor üst', 'ust', 'Gri', { spor: true }),
-    d(20, 'Beyaz spor ayakkabı', 'ayak', 'Beyaz', { spor: true })
+    d(20, 'Beyaz spor ayakkabı', 'ayak', 'Beyaz', { spor: true }),
+    d(21, 'Altın halka küpe', 'aksesuar', 'Altın', { aksTur: 'kupe', metal: 'altin' }), d(22, 'İnce altın kolye', 'aksesuar', 'Altın', { aksTur: 'kolye', metal: 'altin' }),
+    d(23, 'Gümüş saat', 'aksesuar', 'Gri', { aksTur: 'saat', metal: 'gumus' }), d(24, 'Siyah deri kemer', 'aksesuar', 'Siyah', { aksTur: 'kemer', metal: 'altin' }),
+    d(25, 'Bordo atkı', 'aksesuar', 'Bordo', { aksTur: 'sal' })
   ];
 }
 
@@ -743,7 +862,7 @@ function saveItem() {
   var fam = f.family.trim() || 'Takımsız';
   var id = f.id || uid();
   var it = { id: id, name: name, type: f.type, color: f.color, season: f.season, family: fam, state: f.state, bot: f.type === 'ayak' ? !!f.bot : false,
-    topuk: f.type === 'ayak' ? !!f.topuk : false, kalinlik: f.kalinlik || '', boy: (f.type === 'elbise' || (f.type === 'alt' && f.altTur !== 'pantolon')) ? (f.boy || '') : '',
+    topuk: f.type === 'ayak' ? !!f.topuk : false, aksTur: f.type === 'aksesuar' ? (f.aksTur || '') : '', metal: f.type === 'aksesuar' ? (f.metal || 'yok') : '', kalinlik: f.kalinlik || '', boy: (f.type === 'elbise' || (f.type === 'alt' && f.altTur !== 'pantolon')) ? (f.boy || '') : '',
     altTur: f.type === 'alt' ? (f.altTur || '') : '', desen: f.desen || 'duz', parlak: !!f.parlak, dekolte: !!f.dekolte, spor: !!f.spor,
     dressQ: f.type === 'elbise' ? f.dressQ : undefined, added: f.added || L.dayStr(new Date()) };
   var ops = [];
@@ -792,7 +911,7 @@ function saveFound() {
   sel.forEach(function (x) {
     var id = uid();
     S.items.push({ id: id, name: x.name, type: x.type, color: x.color, season: x.season, family: 'Takımsız', state: 'temiz', bot: !!x.bot, topuk: !!x.topuk,
-      kalinlik: x.kalinlik, boy: x.boy, altTur: x.altTur, desen: x.desen, parlak: x.parlak, dekolte: x.dekolte, spor: x.spor,
+      kalinlik: x.kalinlik, boy: x.boy, altTur: x.altTur, aksTur: x.aksTur || '', metal: x.metal || '', desen: x.desen, parlak: x.parlak, dekolte: x.dekolte, spor: x.spor,
       dressQ: x.type === 'elbise' ? { kolsuz: false, ince: x.kalinlik === 'ince', etekOlur: false } : undefined, added: L.dayStr(new Date()) });
     P[id] = x.thumb; ops.push(DB.set('photos', id, x.full)); ops.push(DB.set('thumbs', id, x.thumb));
   });
@@ -902,6 +1021,37 @@ document.addEventListener('click', function (e) {
     case 'card-plan': var pp = S.plans[UI.calDay] || {}; cardSheet(UI.plan.slots, cardInfo(UI.calDay, pp.mode, weatherFor(UI.calDay, pp), placeOf(pp).city)); break;
     case 'card-log': var lg = S.logs.filter(function (l) { return l.id === d.id; })[0]; if (lg) cardSheet(logSlots(lg), cardInfo(lg.date, null, null, '')); break;
     case 'card-share': shareCard(); break;
+    case 'must': UI.must = d.id; UI.today.key = ''; go('today'); break;
+    case 'must-off': UI.must = null; UI.today.key = ''; render(); break;
+    case 'trips': UI.calView = 'trips'; render(); window.scrollTo(0, 0); break;
+    case 'trip-back': UI.calView = null; render(); break;
+    case 'trip-list': UI.calView = 'trips'; render(); break;
+    case 'trip-open': UI.tripId = d.id; UI.calView = 'trip'; render(); window.scrollTo(0, 0); break;
+    case 'trip-city-find':
+      var tq = $('#t-city').value.trim(); if (!tq) break;
+      UI.tripForm.q = tq; UI.tripForm.start = $('#t-start').value || UI.tripForm.start; UI.tripForm.days = +$('#t-days').value; UI.tripForm.mode = $('#t-mode').value;
+      fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&language=tr&name=' + encodeURIComponent(tq)).then(function (r) { return r.json(); }).then(function (j) {
+        UI.tripCities = (j.results || []).map(function (c) { return { name: c.name, lat: c.latitude, lon: c.longitude, sub: [c.admin1, c.country].filter(Boolean).join(', ') }; });
+        if (!UI.tripCities.length) toast('Bulamadım, yazımı kontrol et.'); render();
+      }).catch(function () { toast('İnternet yok gibi, sonra tekrar dene.'); }); break;
+    case 'trip-city-pick': UI.tripForm.city = UI.tripCities[+d.i]; UI.tripForm.start = $('#t-start').value || UI.tripForm.start; UI.tripForm.days = +$('#t-days').value; UI.tripForm.mode = $('#t-mode').value; UI.tripCities = null; render(); break;
+    case 'trip-make': makeTrip(); break;
+    case 'trip-del':
+      var tt = tripById(UI.tripId), ti = tt.items[+d.i];
+      openSheet('<h3>' + esc(ti.text) + '</h3><button class="opt" data-act="trip-del-once" data-i="' + d.i + '">Sadece bu valizden çıkar</button>' +
+        '<button class="opt" data-act="trip-del-always" data-i="' + d.i + '">Bir daha listeye koyma</button><button class="btn alt" data-act="sheet-close">Vazgeç</button>'); break;
+    case 'trip-del-once': case 'trip-del-always':
+      var tr = tripById(UI.tripId), rm = tr.items.splice(+d.i, 1)[0];
+      if (a === 'trip-del-always') { if (rm.own) S.packCustom.added = S.packCustom.added.filter(function (x) { return x.k !== rm.k; }); else if (S.packCustom.removed.indexOf(rm.k) < 0) S.packCustom.removed.push(rm.k); }
+      save(); closeSheet(); render(); break;
+    case 'trip-add':
+      var txt = $('#t-add').value.trim(); if (!txt) break;
+      var trA = tripById(UI.tripId), kk = 'u' + uid();
+      trA.items.push({ k: kk, cat: 'Benim eklediklerim', text: txt, own: true, done: false });
+      if ($('#t-add-all').checked) S.packCustom.added.push({ k: kk, t: txt });
+      save(); render(); break;
+    case 'trip-card': var tc = tripById(UI.tripId), tday = tc.plan[+d.i]; cardSheet(resolveSlots(tday.slots), Object.assign(cardInfo(tday.date, tc.mode, null, tc.city), { title: tc.city + ', ' + (+d.i + 1) + '. gün' })); break;
+    case 'trip-remove': confirmSheet('Bu valizi silmek istiyor musun? Takvime işlenen kombinler kalır.', 'Evet, sil', function () { S.trips = S.trips.filter(function (t) { return t.id !== UI.tripId; }); UI.calView = 'trips'; save(); render(); }); break;
     case 'nocut': var nc = getItem(d.id); nc.noCut = !nc.noCut; save(); itemSheet(d.id); toast(nc.noCut ? 'Bu parçanın arka planını silmeyeceğim.' : 'Arka planı silmeyi tekrar deneyeceğim.'); break;
     case 'log-del': S.logs = S.logs.filter(function (l) { return l.id !== d.id; }); UI.today.key = ''; save(); render(); break;
     case 'demo-load': S.items = S.items.concat(demoItems()); UI.today.key = ''; save(); render(); toast('Örnek dolap yüklendi. Dilediğin zaman silebilirsin.'); break;
@@ -938,6 +1088,10 @@ document.addEventListener('change', function (e) {
   if (el.dataset && el.dataset.found != null && UI.opics && UI.opics.found) {
     var x = UI.opics.found[+el.dataset.found], k = el.dataset.k;
     if (k === 'on') { x.on = el.checked; render(); } else if (k === 'type' || k === 'color') x[k] = el.value;
+  }
+  if (el.dataset && (el.dataset.tripI != null || el.dataset.tripC != null)) {
+    var trp = tripById(UI.tripId);
+    if (trp) { if (el.dataset.tripI != null) trp.items[+el.dataset.tripI].done = el.checked; else trp.clothes[+el.dataset.tripC].done = el.checked; save(); render(); }
   }
   if (el.dataset && el.dataset.own) {
     var bad = [].slice.call(document.querySelectorAll('[data-own]')).map(function (s) { return getItem(s.value); }).filter(function (i) { return i && i.state !== 'temiz'; });
@@ -978,7 +1132,7 @@ function boot() {
   var allBtn = document.createElement('button'); allBtn.className = 'btn alt'; allBtn.dataset.act = 'crop-all'; allBtn.textContent = 'Tamamını al';
   $('#crop .row').insertBefore(allBtn, $('#crop .row').lastElementChild);
   DB.open().then(function () { return Promise.all([DB.get('kv', 'state'), DB.all('thumbs')]); }).then(function (r) {
-    if (r[0]) { S = r[0]; S.settings = Object.assign({ name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null }, S.settings); S.removed = S.removed || []; S.families = S.families || {}; S.dislikes = S.dislikes || []; S.plans = S.plans || {}; }
+    if (r[0]) { S = r[0]; S.settings = Object.assign({ name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null }, S.settings); S.removed = S.removed || []; S.families = S.families || {}; S.dislikes = S.dislikes || []; S.plans = S.plans || {}; S.trips = S.trips || []; S.packCustom = S.packCustom || { added: [], removed: [] }; }
     Object.keys(S.plans).forEach(function (k) { if (k < L.dayStr(new Date())) delete S.plans[k]; });
     var tpl = S.plans[L.dayStr(new Date())]; if (tpl && tpl.mode) UI.mode = tpl.mode;
     var md = S.settings.modeDay; if (md && md.date === L.dayStr(new Date())) UI.mode = md.mode;

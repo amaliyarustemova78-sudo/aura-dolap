@@ -20,9 +20,33 @@ var TYPES = {
 };
 var TYPE_SHORT = { ust: 'Üst', katman: 'Katman', alt: 'Alt', elbise: 'Elbise', dis: 'Dış giyim', ayak: 'Ayakkabı', canta: 'Çanta', aksesuar: 'Aksesuar' };
 var SEASONS = { hepsi: 'Her mevsim', yaz: 'Yazlık', kis: 'Kışlık' };
-var SLOT_TYPES = { ust: ['ust', 'katman'], katman: ['katman'], alt: ['alt'], elbise: ['elbise'], dis: ['dis'], ayak: ['ayak'], canta: ['canta'] };
-var SLOT_LABEL = { ust: 'Üst', katman: 'Katman', alt: 'Alt', elbise: 'Elbise', dis: 'Dış giyim', ayak: 'Ayakkabı', canta: 'Çanta' };
-var SLOT_ORDER = ['dis', 'katman', 'ust', 'elbise', 'alt', 'ayak', 'canta'];
+var SLOT_TYPES = { ust: ['ust', 'katman'], katman: ['katman'], alt: ['alt'], elbise: ['elbise'], dis: ['dis'], ayak: ['ayak'], canta: ['canta'], aks1: ['aksesuar'], aks2: ['aksesuar'], aks3: ['aksesuar'] };
+var SLOT_LABEL = { ust: 'Üst', katman: 'Katman', alt: 'Alt', elbise: 'Elbise', dis: 'Dış giyim', ayak: 'Ayakkabı', canta: 'Çanta', aks1: 'Aksesuar', aks2: 'Aksesuar', aks3: 'Aksesuar' };
+var SLOT_ORDER = ['dis', 'katman', 'ust', 'elbise', 'alt', 'ayak', 'canta', 'aks1', 'aks2', 'aks3'];
+var AKS_TUR = { kupe: 'Küpe', kolye: 'Kolye', saat: 'Saat', bileklik: 'Bileklik', yuzuk: 'Yüzük', kemer: 'Kemer', sal: 'Şal ya da atkı', bere: 'Bere ya da şapka', eldiven: 'Eldiven', toka: 'Saç aksesuarı', gozluk: 'Gözlük' };
+var METAL = { altin: 'Altın', gumus: 'Gümüş', yok: 'Metal yok' };
+
+// Kombine en fazla üç aksesuar ekler: her türden bir tane, altın ve gümüş karışmaz
+function pickAccessories(slots, pool, mode, temp, refs, seed) {
+  var max = mode === 'tam_prova' ? 1 : 3, chosen = [], used = {}, metal = null;
+  var lower = slots.alt || slots.elbise;
+  var cands = pool.filter(function (a) {
+    var t = a.aksTur || 'diger';
+    if (t === 'kemer' && (!lower || (slots.alt && slots.alt.spor) || (slots.alt && slots.alt.altTur === 'sort'))) return false;
+    if ((t === 'sal' || t === 'eldiven' || t === 'bere') && temp >= 10) return false;
+    if (mode === 'tam_prova' && t !== 'saat' && t !== 'toka') return false;
+    return true;
+  }).map(function (a) { return { a: a, s: avgScore(a, refs) + modeCheck(a, mode, temp).adj + (hash(seed + a.id) % 12) + ((a.aksTur === 'sal' || a.aksTur === 'eldiven') && temp < 5 ? 15 : 0) }; })
+    .sort(function (x, y) { return y.s - x.s; });
+  cands.forEach(function (c) {
+    if (chosen.length >= max) return;
+    var t = c.a.aksTur || 'diger', m = c.a.metal && c.a.metal !== 'yok' ? c.a.metal : null;
+    if (used[t] || (m && metal && m !== metal)) return;
+    chosen.push(c.a); used[t] = 1; if (m) metal = metal || m;
+  });
+  chosen.forEach(function (a, i) { slots['aks' + (i + 1)] = a; });
+  return chosen;
+}
 
 function pk(a, b) { return a < b ? a + '+' + b : b + '+' + a; }
 var GOOD = {};
@@ -181,7 +205,16 @@ function suggest(ctx, ignoreRepeat) {
   function madj(it) { return modeCheck(it, mode, temp).adj; }
   function ofType(ts) { return avail.filter(function (i) { return ts.indexOf(i.type) >= 0; }); }
   var tops = ofType(['ust', 'katman']), alts = ofType(['alt']), dresses = ofType(['elbise']);
-  var layers = ofType(['katman']), outers = ofType(['dis']), shoes = ofType(['ayak']), bags = ofType(['canta']);
+  var layers = ofType(['katman']), outers = ofType(['dis']), shoes = ofType(['ayak']), bags = ofType(['canta']), akss = ofType(['aksesuar']);
+  var must = ctx.mustInclude ? ctx.items.filter(function (i) { return i.id === ctx.mustInclude; })[0] : null;
+  if (must && avail.indexOf(must) < 0) must = null;
+  if (must) {
+    if (must.type === 'ayak') shoes = [must];
+    if (must.type === 'canta') bags = [must];
+    if (must.type === 'dis') outers = [must];
+    if (must.type === 'aksesuar') akss = [must].concat(akss.filter(function (a) { return a !== must; }));
+  }
+  var prefer = ctx.preferIds || {};
 
   var recent = {};
   ctx.logs.forEach(function (l) {
@@ -234,16 +267,17 @@ function suggest(ctx, ignoreRepeat) {
 
     var flags = { mixed: false, layered: false, adapted: false, needTights: false, noOuter: false, noLayer: false };
     var layerScore = 75;
-    var wantLayer = temp < 17 || needLayer;
+    var wantLayer = temp < 17 || needLayer || (must && must.type === 'katman');
     var soloLayerTop = b.ust && b.ust.type === 'katman';
     if (wantLayer && !soloLayerTop) {
       var cand = layers.filter(function (l) { return !b.ust || l.id !== b.ust.id; })
         .filter(function (l) { return seasonStatus(l, temp) !== 'no'; });
-      var bl = pickBest(cand, refs, madj);
+      if (must && must.type === 'katman' && must !== b.ust) cand = cand.filter(function (l) { return l === must; });
+      var bl = pickBest(cand, refs, function (l) { return madj(l) + (prefer[l.id] ? 25 : 0); });
       if (bl) { slots.katman = bl.item; layerScore = bl.score; flags.layered = true; }
     }
-    if (temp < 12) {
-      var bo = pickBest(outers.filter(function (o) { return seasonStatus(o, temp) !== 'no'; }), refs, madj);
+    if (temp < 12 || (must && must.type === 'dis')) {
+      var bo = pickBest(outers.filter(function (o) { return seasonStatus(o, temp) !== 'no'; }), refs, function (o) { return madj(o) + (prefer[o.id] ? 25 : 0); });
       if (bo) slots.dis = bo.item; else flags.noOuter = true;
     }
     if (needLayer && !slots.katman && !slots.dis) return; // yazlık parça üstüne bir şey almadan çıkmasın
@@ -255,10 +289,12 @@ function suggest(ctx, ignoreRepeat) {
 
     var allRefs = refs.concat(slots.katman ? [slots.katman.color] : []);
     var shoe = pickBest(shoes.filter(function (s) { return seasonStatus(s, temp) !== 'no'; }), allRefs,
-      function (s) { return ((s.bot && (temp < 10 || rain || flags.needTights)) ? 10 : 0) + madj(s) + (mode === 'tam_prova' && s.spor ? 20 : 0); });
+      function (s) { return ((s.bot && (temp < 10 || rain || flags.needTights)) ? 10 : 0) + madj(s) + (mode === 'tam_prova' && s.spor ? 20 : 0) + (prefer[s.id] ? 25 : 0); });
     if (shoe) slots.ayak = shoe.item;
-    var bag = pickBest(bags, allRefs.concat(slots.ayak ? [slots.ayak.color] : []));
+    var bag = pickBest(bags, allRefs.concat(slots.ayak ? [slots.ayak.color] : []), function (c) { return prefer[c.id] ? 25 : 0; });
     if (bag) slots.canta = bag.item;
+    pickAccessories(slots, akss, mode, temp, allRefs, String(ctx.seed || '') + key);
+    if (must && !Object.keys(slots).some(function (k) { return slots[k] === must; })) return;
 
     if (b.ust && b.alt && b.ust.family && b.alt.family && b.ust.family !== b.alt.family &&
         b.ust.family !== 'Takımsız' && b.alt.family !== 'Takımsız') flags.mixed = true;
@@ -276,7 +312,8 @@ function suggest(ctx, ignoreRepeat) {
     var lAdj = learnAdj(baseItems.concat(slots.katman ? [slots.katman] : []).map(function (i) { return i.id; }), baseItems, ctx.learned);
     flags.liked = lAdj >= 9;
     var score = baseScore * 0.5 + layerScore * 0.08 + (shoe ? shoe.score * 0.14 : 8) +
-      (bag ? bag.score * 0.08 : 4) + freshAvg + jitter - pen + modeAdj + lAdj;
+      (bag ? bag.score * 0.08 : 4) + freshAvg + jitter - pen + modeAdj + lAdj +
+      baseItems.reduce(function (a, it) { return a + (prefer[it.id] ? (it.type === 'ust' ? 8 : 25) : 0); }, 0);
     out.push({ slots: slots, score: score, flags: flags, key: key });
   });
 
@@ -369,9 +406,62 @@ function winterRecipes(it, ctx) {
   return list;
 }
 
+// Valiz eşya listesi: gün sayısına, havaya ve amaca göre. Kısa yolculukta uzun yolculuk eşyaları girmez.
+var PACK = [
+  { k: 'ic', cat: 'Temel', t: 'İç çamaşırı', q: function (d) { return d + 1; } },
+  { k: 'corap', cat: 'Temel', t: 'Çorap', q: function (d) { return d + 1; } },
+  { k: 'pijama', cat: 'Temel', t: 'Pijama', min: 2 },
+  { k: 'sarj', cat: 'Elektronik', t: 'Telefon şarj aleti ve kablosu' },
+  { k: 'powerbank', cat: 'Elektronik', t: 'Powerbank' },
+  { k: 'kulaklik', cat: 'Elektronik', t: 'Kulaklık' },
+  { k: 'duzlestirici', cat: 'Saç', t: 'Düzleştirici', min: 2 },
+  { k: 'tarak', cat: 'Saç', t: 'Tarak ya da saç fırçası' },
+  { k: 'toka', cat: 'Saç', t: 'Saç tokası ve lastik' },
+  { k: 'sampuan', cat: 'Saç', t: 'Şampuan ve saç kremi', min: 3 },
+  { k: 'dis', cat: 'Bakım', t: 'Diş fırçası ve macun' },
+  { k: 'deo', cat: 'Bakım', t: 'Deodorant' },
+  { k: 'parfum', cat: 'Bakım', t: 'Parfüm' },
+  { k: 'makyaj', cat: 'Bakım', t: 'Makyaj çantası' },
+  { k: 'cilt-kisa', cat: 'Bakım', t: 'Küçük boy cilt bakım ürünleri', max: 2 },
+  { k: 'cilt-uzun', cat: 'Bakım', t: 'Cilt bakım rutini (tam set)', min: 3 },
+  { k: 'temizleme', cat: 'Bakım', t: 'Makyaj temizleme ürünü' },
+  { k: 'ilac', cat: 'Sağlık', t: 'Kişisel ilaçlar' },
+  { k: 'agri', cat: 'Sağlık', t: 'Ağrı kesici' },
+  { k: 'mendil', cat: 'Sağlık', t: 'Islak mendil ve peçete' },
+  { k: 'kimlik', cat: 'Belgeler', t: 'Kimlik, cüzdan ve kartlar' },
+  { k: 'camasir-torba', cat: 'Uzun yolculuk', t: 'Kirli çamaşır torbası', min: 4 },
+  { k: 'yedek-ayakkabi', cat: 'Uzun yolculuk', t: 'Yedek ayakkabı', min: 4 },
+  { k: 'katlanir-canta', cat: 'Uzun yolculuk', t: 'Katlanır küçük çanta', min: 4 },
+  { k: 'tirnak', cat: 'Uzun yolculuk', t: 'Tırnak bakım seti', min: 5 },
+  { k: 'semsiye', cat: 'Hava', t: 'Şemsiye', when: function (w) { return w.rain; } },
+  { k: 'bere', cat: 'Hava', t: 'Bere, atkı ve eldiven', when: function (w) { return w.min < 5; } },
+  { k: 'gunes', cat: 'Hava', t: 'Güneş kremi ve gözlük', when: function (w) { return w.max >= 24; } },
+  { k: 'kamera', cat: 'İş', t: 'Kamera, yedek batarya ve hafıza kartı', when: function (w, m) { return m === 'dugun'; } },
+  { k: 'kablo', cat: 'İş', t: 'Ses kabloları ve adaptörler', when: function (w, m) { return m === 'dugun'; } },
+  { k: 'metin', cat: 'Prova', t: 'Oyun metni ve kalem', when: function (w, m) { return m === 'tam_prova' || m === 'ders_prova'; } },
+  { k: 'prova-kiyafet', cat: 'Prova', t: 'Prova için rahat kıyafet ve ayakkabı', when: function (w, m) { return m === 'tam_prova' || m === 'ders_prova'; } }
+];
+function packingList(days, w, mode, custom) {
+  custom = custom || {};
+  var removed = custom.removed || [], out = [];
+  PACK.forEach(function (p) {
+    if (removed.indexOf(p.k) >= 0) return;
+    if (p.min && days < p.min) return;
+    if (p.max && days > p.max) return;
+    if (p.when && !p.when(w, mode)) return;
+    out.push({ k: p.k, cat: p.cat, text: p.t + (p.q ? ' (' + p.q(days) + ' adet)' : '') });
+  });
+  (custom.added || []).forEach(function (a) {
+    if (a.min && days < a.min) return;
+    out.push({ k: a.k, cat: 'Benim eklediklerim', text: a.t, own: true });
+  });
+  return out;
+}
+
 var api = {
   COLORS: COLORS, TYPES: TYPES, TYPE_SHORT: TYPE_SHORT, SEASONS: SEASONS, SLOT_TYPES: SLOT_TYPES,
-  SLOT_LABEL: SLOT_LABEL, SLOT_ORDER: SLOT_ORDER, NEUTRALS: NEUTRALS, MODES: MODES,
+  SLOT_LABEL: SLOT_LABEL, SLOT_ORDER: SLOT_ORDER, NEUTRALS: NEUTRALS, MODES: MODES, AKS_TUR: AKS_TUR, METAL: METAL,
+  pickAccessories: pickAccessories, packingList: packingList,
   modeCheck: modeCheck, learn: learn, pairKeys: pairKeys,
   colorScore: colorScore, dayStr: dayStr, daysBetween: daysBetween, usage: usage, seasonStatus: seasonStatus,
   suggest: suggest, swapOptions: swapOptions, missingHint: missingHint, winterRecipes: winterRecipes,

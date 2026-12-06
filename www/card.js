@@ -13,6 +13,7 @@ function layout(s) {
   if (s.dis) right.push({ it: s.dis, w: 1.5 });
   if (s.katman && s.ust) right.push({ it: s.ust, w: 0.95 });
   if (s.canta) right.push({ it: s.canta, w: 0.75 });
+  ['aks1', 'aks2', 'aks3'].forEach(function (k) { if (s[k]) right.push({ it: s[k], w: 0.42 }); });
   if (!right.length && left.length > 2) right.push(left.splice(left.length - 1, 1)[0]);
   return { left: left, right: right };
 }

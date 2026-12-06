@@ -166,4 +166,46 @@ t('planlama: ileri günde çamaşırdaki parça uyarıyla önerilir, planlanan k
   assert(r2.every(o => o.slots.alt.id !== a2.id));
 });
 
+t('aksesuar: en fazla üç, türler tekrarlanmaz, altın ve gümüş karışmaz, kemer yalnızca altla', () => {
+  const pool = [it('aksesuar', 'Altın', { aksTur: 'kupe', metal: 'altin' }), it('aksesuar', 'Gri', { aksTur: 'kolye', metal: 'gumus' }),
+    it('aksesuar', 'Altın', { aksTur: 'kolye', metal: 'altin' }), it('aksesuar', 'Altın', { aksTur: 'kupe', metal: 'altin' }),
+    it('aksesuar', 'Siyah', { aksTur: 'saat', metal: 'altin' }), it('aksesuar', 'Siyah', { aksTur: 'kemer' })];
+  for (let i = 0; i < 20; i++) {
+    const sl = { ust: it('ust', 'Siyah') };
+    const ch = L.pickAccessories(sl, pool, 'gunluk', 15, ['Siyah'], 's' + i);
+    assert(ch.length <= 3);
+    assert.strictEqual(new Set(ch.map(a => a.aksTur)).size, ch.length);
+    const metals = new Set(ch.map(a => a.metal).filter(m => m && m !== 'yok'));
+    assert(metals.size <= 1);
+    assert(!ch.some(a => a.aksTur === 'kemer'));
+  }
+  const ch2 = L.pickAccessories({ ust: it('ust', 'Siyah') }, pool, 'tam_prova', 15, ['Siyah'], 'x');
+  assert(ch2.length === 1 && ch2[0].aksTur === 'saat');
+});
+
+t('unutulan parça: seçilen parça kombinde mutlaka yer alır', () => {
+  const u = it('ust', 'Siyah'), a = it('alt', 'Siyah'), s1 = it('ayak', 'Siyah'), s2 = it('ayak', 'Kırmızı');
+  const r = L.suggest({ items: [u, a, s1, s2], logs: [], families: {}, today, weather: W(15), mustInclude: s2.id, seed: 'a' });
+  assert(r.length && r.every(o => o.slots.ayak.id === s2.id));
+  const k = it('dis', 'Bej');
+  const r2 = L.suggest({ items: [u, a, k], logs: [], families: {}, today, weather: W(20), mustInclude: k.id, seed: 'a' });
+  assert(r2.length && r2[0].slots.dis.id === k.id);
+});
+
+t('valiz: valize girmiş parçalar tekrar kullanılır', () => {
+  const u1 = it('ust', 'Siyah'), u2 = it('ust', 'Siyah'), a1 = it('alt', 'Siyah'), a2 = it('alt', 'Siyah');
+  const r = L.suggest({ items: [u1, u2, a1, a2], logs: [], families: {}, today, weather: W(20), preferIds: { [a2.id]: 1 }, seed: 'q' });
+  assert.strictEqual(r[0].slots.alt.id, a2.id);
+});
+
+t('valiz eşya listesi: kısa ve uzun yolculuk ayrışır, sayılar güne göre', () => {
+  const w = { min: 3, max: 12, rain: true };
+  const kisa = L.packingList(1, w, 'gunluk', {}), uzun = L.packingList(6, w, 'dugun', { removed: ['parfum'], added: [{ k: 'x', t: 'Takma kirpik' }] });
+  const has = (l, k) => l.some(x => x.k === k);
+  assert(has(kisa, 'cilt-kisa') && !has(kisa, 'cilt-uzun') && !has(kisa, 'duzlestirici') && !has(kisa, 'camasir-torba'));
+  assert(has(uzun, 'cilt-uzun') && !has(uzun, 'cilt-kisa') && has(uzun, 'duzlestirici') && has(uzun, 'camasir-torba') && has(uzun, 'kamera'));
+  assert(has(kisa, 'semsiye') && has(kisa, 'bere') && !has(kisa, 'gunes'));
+  assert(uzun.find(x => x.k === 'ic').text.includes('7 adet') && !has(uzun, 'parfum') && uzun.some(x => x.own));
+});
+
 console.log('\n' + n + ' test geçti');
