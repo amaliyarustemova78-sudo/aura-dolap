@@ -1,8 +1,7 @@
-## Aura Dolap 0.2.0
+## Aura Dolap 0.3.0
 
-- **Yapay zekayla parça tanıma:** Ayarlar'a Google AI Studio anahtarını yapıştır. Tek parça fotoğrafında tür, renk, kumaş (ince ya da kalın), boy ve desen otomatik dolar. Kombin fotoğrafında parçaları uygulama kendisi bulur; sen hangilerini ekleyeceğini seçersin.
-- **Bugün ne var?** Sıradan gün, Okul, Dersten sonra prova, Tam gün prova, Düğün (görevli), Kamera önü. Her mod kombini kendi kurallarıyla seçer.
-- **Çamaşır takibi:** Parçaya "Çamaşıra attım" de; temizlenene kadar önerilmez. Dolabım'da "Hepsi yıkandı" ile toplu temizle. Kendi kombinini kurarken çamaşırdaki parçayı seçersen uyarır.
-- **Öğrenme:** Kendi kurduğun kombinler öne çıkar. "Bunu sevmedim" dediğin eşleşmeler geriye düşer. "Başka bir şey" hiçbir şeyi cezalandırmaz.
-- **Kumaş:** Soğukta kalın, sıcakta ince parçalar öne çıkar.
-- **Çıkardığım parçalar:** Ayarlar'dan yanlışlıkla çıkardığın parçayı geri alabilirsin.
+- **Takvim:** Yeni sekme. Önümüzdeki 14 günü görürsün; her güne mod (okul, prova, düğün…) ve gideceğin şehri yazarsın.
+- **Gideceğin yerin havası:** Uygulama o şehrin o günkü tahminini (16 gün ileriye kadar) alır ve kombini ona göre kurar.
+- **Önceden planlama:** Bir günün kombinini şimdiden planlarsın. O sabah Bugün ekranında hazır gelir; mod ve şehir de kendiliğinden ayarlanır.
+- **Çamaşır kontrolü:** Planladığın parça çamaşırdaysa takvimde kırmızıyla uyarır. İki gün ve daha ilerisi için çamaşırdaki parçalar da önerilebilir, "o güne kadar yıkamayı unutma" notuyla.
+- Planladığın kombinler, yakın günlerde tekrar önerilmez.

@@ -177,7 +177,7 @@ function suggest(ctx, ignoreRepeat) {
   var use = usage(ctx.logs);
   var fam = ctx.families || {};
   var mode = ctx.mode || 'gunluk';
-  var avail = ctx.items.filter(function (i) { return i.state === 'temiz' && modeCheck(i, mode, temp).ok; });
+  var avail = ctx.items.filter(function (i) { return (i.state === 'temiz' || (ctx.allowDirty && i.state === 'kirli')) && modeCheck(i, mode, temp).ok; });
   function madj(it) { return modeCheck(it, mode, temp).adj; }
   function ofType(ts) { return avail.filter(function (i) { return ts.indexOf(i.type) >= 0; }); }
   var tops = ofType(['ust', 'katman']), alts = ofType(['alt']), dresses = ofType(['elbise']);
@@ -188,6 +188,7 @@ function suggest(ctx, ignoreRepeat) {
     var d = daysBetween(l.date, today);
     if (d >= 0 && d < repeat && l.slots) recent[baseKeyIds(l.slots)] = 1;
   });
+  (ctx.extraRecent || []).forEach(function (k) { recent[k] = 1; });
 
   function lockFam(it) {
     var f = it.family;
@@ -268,7 +269,9 @@ function suggest(ctx, ignoreRepeat) {
     var jitter = hash(String(ctx.seed || '') + key) % 10;
     var modeAdj = 0, warns = [];
     baseItems.concat(slots.katman ? [slots.katman] : []).forEach(function (it) { modeAdj += madj(it); });
-    Object.keys(slots).forEach(function (k) { var it = slots[k]; if (!it) return; var w = modeCheck(it, mode, temp).warn; if (w) warns.push({ name: it.name, warn: w }); });
+    Object.keys(slots).forEach(function (k) { var it = slots[k]; if (!it) return; var w = modeCheck(it, mode, temp).warn;
+      if (it.state === 'kirli') w = (w ? w + ', ' : '') + 'şu an çamaşırda, o güne kadar yıkamayı unutma';
+      if (w) warns.push({ name: it.name, warn: w }); });
     flags.warns = warns;
     var lAdj = learnAdj(baseItems.concat(slots.katman ? [slots.katman] : []).map(function (i) { return i.id; }), baseItems, ctx.learned);
     flags.liked = lAdj >= 9;
@@ -304,8 +307,8 @@ function swapOptions(slots, slot, ctx) {
   return ctx.items.filter(function (i) {
     return i.state === 'temiz' && types.indexOf(i.type) >= 0 && i.id !== curId &&
       usedIds.indexOf(i.id) < 0 && seasonStatus(i, temp) !== 'no' && modeCheck(i, mode, temp).ok;
-  }).map(function (i) { return { item: i, pct: clampPct(avgScore(i, refs)) }; })
-    .sort(function (a, b) { return b.pct - a.pct; }).slice(0, 8);
+  }).map(function (i) { return { item: i, pct: clampPct(avgScore(i, refs)), adj: modeCheck(i, mode, temp).adj }; })
+    .sort(function (a, b) { return (b.pct + b.adj) - (a.pct + a.adj); }).slice(0, 8);
 }
 
 function missingHint(items) {

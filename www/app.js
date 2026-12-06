@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 var L = window.AuraLogic;
-var VERSION = '0.2.0';
+var VERSION = '0.3.0';
 var AI = window.AuraAI;
 var STATE_LABEL = { temiz: 'Temiz', kirli: 'Çamaşırda', utu: 'Ütü bekliyor' };
 
@@ -47,9 +47,9 @@ var DB = {
   }
 };
 
-var S = { items: [], logs: [], families: {}, removed: [], dislikes: [], settings: { name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null } };
+var S = { items: [], logs: [], families: {}, removed: [], dislikes: [], plans: {}, settings: { name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null } };
 var P = {}; // küçük fotoğraflar
-var UI = { tab: 'today', q: '', type: '', form: null, opics: null, weather: null, manualTemp: null, mode: 'gunluk', today: { ranked: [], idx: 0, slots: null, key: '' } };
+var UI = { tab: 'today', q: '', type: '', form: null, opics: null, weather: null, manualTemp: null, mode: 'gunluk', fc: {}, fcBusy: {}, calDay: null, plan: null, today: { ranked: [], idx: 0, slots: null, key: '' } };
 var saveTimer;
 function save() { return DB.set('kv', 'state', S).catch(function () { toast('Kaydedemedim. Depolama dolu olabilir.'); }); }
 
@@ -90,23 +90,77 @@ function loadWeather() {
   });
 }
 function afterWeather() { UI.today.key = ''; renderHeader(); if (UI.tab === 'today') render(); }
-function curWeather() {
+function todayStr() { return L.dayStr(new Date()); }
+function placeOf(plan) {
+  var s = S.settings;
+  return plan && plan.lat != null ? { key: plan.lat.toFixed(2) + ',' + plan.lon.toFixed(2), lat: plan.lat, lon: plan.lon, city: plan.city }
+    : { key: (+s.lat).toFixed(2) + ',' + (+s.lon).toFixed(2), lat: s.lat, lon: s.lon, city: s.city, home: true };
+}
+// 16 günlük tahmin: her gün için sabah (08), öğle (13), akşam (18) ortalaması
+function ensureForecast(pl) {
+  var c = UI.fc[pl.key];
+  if ((c && c._day === todayStr()) || UI.fcBusy[pl.key]) return;
+  UI.fcBusy[pl.key] = true;
+  fetch('https://api.open-meteo.com/v1/forecast?latitude=' + pl.lat + '&longitude=' + pl.lon + '&hourly=temperature_2m,precipitation_probability&timezone=auto&forecast_days=16')
+    .then(function (r) { return r.json(); }).then(function (j) {
+      var out = { _day: todayStr() }, H = j.hourly, by = {};
+      H.time.forEach(function (t, i) { var d = t.slice(0, 10), h = +t.slice(11, 13); (by[d] = by[d] || {})[h] = { t: H.temperature_2m[i], p: H.precipitation_probability[i] }; });
+      Object.keys(by).forEach(function (d) {
+        var x = by[d]; if (!x[8] || !x[13] || !x[18]) return;
+        var ps = []; for (var h = 7; h <= 20; h++) if (x[h] && x[h].p != null) ps.push(x[h].p);
+        out[d] = { temp: Math.round((x[8].t + x[13].t + x[18].t) / 3), tMorning: Math.round(x[8].t), tAfternoon: Math.round(x[13].t), rain: Math.max.apply(null, ps.concat([0])) >= 50, known: true };
+      });
+      UI.fc[pl.key] = out;
+    }).catch(function () {}).then(function () { UI.fcBusy[pl.key] = false; UI.today.key = ''; if (UI.plan) UI.plan.key = ''; renderHeader(); if (UI.tab === 'today' || UI.tab === 'cal') render(); });
+}
+function weatherFor(date, plan) {
+  var pl = placeOf(plan);
+  if (date === todayStr() && pl.home) return curWeather(true);
+  var c = UI.fc[pl.key]; ensureForecast(pl);
+  var w = c && c[date];
+  if (date === todayStr() && UI.manualTemp != null) return Object.assign({ rain: false }, w || {}, { temp: UI.manualTemp, known: true });
+  return w ? Object.assign({}, w) : { temp: 14, tMorning: 14, tAfternoon: 14, rain: false, known: false };
+}
+function curWeather(home) {
+  if (!home) { var tp = S.plans[todayStr()]; if (tp && tp.lat != null) return weatherFor(todayStr(), tp); }
   var w = UI.weather;
   var temp = UI.manualTemp != null ? UI.manualTemp : (w ? w.temp : 14);
   return { temp: temp, rain: w ? w.rain : false, tMorning: w ? w.tMorning : temp, tAfternoon: w ? w.tAfternoon : temp, known: !!w };
 }
 
 /* ---------- öneri ---------- */
+function planRecent(date) {
+  var out = [];
+  Object.keys(S.plans).forEach(function (k) {
+    var p = S.plans[k];
+    if (k !== date && p.slots && Math.abs(L.daysBetween(k, date)) < S.settings.repeatDays) out.push(L.baseKeyIds(p.slots));
+  });
+  return out;
+}
 function ctx() {
   return { items: S.items, logs: S.logs, families: S.families, today: L.dayStr(new Date()), weather: curWeather(), repeatDays: S.settings.repeatDays, seed: L.dayStr(new Date()),
-    mode: UI.mode, learned: L.learn(S.logs, S.dislikes, S.removed) };
+    mode: UI.mode, learned: L.learn(S.logs, S.dislikes, S.removed), extraRecent: planRecent(todayStr()) };
 }
+function ctxFor(date) {
+  if (date === todayStr()) return ctx();
+  var p = S.plans[date] || {};
+  return { items: S.items, logs: S.logs, families: S.families, today: date, weather: weatherFor(date, p), repeatDays: S.settings.repeatDays, seed: date,
+    mode: p.mode || 'gunluk', learned: L.learn(S.logs, S.dislikes, S.removed), extraRecent: planRecent(date), allowDirty: L.daysBetween(todayStr(), date) >= 2 };
+}
+function resolveSlots(ids) {
+  var o = { ust: null, alt: null, elbise: null, katman: null, dis: null, ayak: null, canta: null }, any = false;
+  Object.keys(ids || {}).forEach(function (k) { var it = getItem(ids[k]); if (it) { o[k] = it; any = true; } });
+  return any ? o : null;
+}
+function slotIds(sl) { var o = {}; Object.keys(sl).forEach(function (k) { if (sl[k]) o[k] = sl[k].id; }); return o; }
 function ensureToday() {
   var w = curWeather();
-  var key = [S.items.length, S.items.map(function (i) { return i.id + i.state + (i.boy || '') + (i.spor ? 1 : 0); }).join(','), S.logs.length, w.temp, JSON.stringify(S.families), UI.mode, S.dislikes.length, S.removed.length].join('#');
+  var key = [JSON.stringify(S.plans[todayStr()] || null), S.items.length, S.items.map(function (i) { return i.id + i.state + (i.boy || '') + (i.spor ? 1 : 0); }).join(','), S.logs.length, w.temp, JSON.stringify(S.families), UI.mode, S.dislikes.length, S.removed.length].join('#');
   if (UI.today.key === key) return;
   UI.today.key = key; UI.today.idx = 0;
   UI.today.ranked = L.missingHint(S.items) ? [] : L.suggest(ctx());
+  var tp = S.plans[todayStr()], ps = tp && resolveSlots(tp.slots);
+  if (ps) UI.today.ranked.unshift({ slots: ps, flags: { planned: true, warns: [] }, key: L.baseKeyIds(tp.slots) });
   resetSlots();
 }
 function resetSlots() {
@@ -131,6 +185,7 @@ function noteFor(o, w) {
   if (w.rain) n.push('Yağmur ihtimali var, şemsiyeni al.');
   (f.warns || []).forEach(function (x) { n.push('Dikkat: <b>' + esc(x.name) + '</b> ' + esc(x.warn) + '.'); });
   if (f.liked) n.push('Bu eşleşmeyi daha önce sevdiğini biliyorum.');
+  if (f.planned) n.unshift('Bu kombini takvimde önceden planlamıştın.');
   return n;
 }
 
@@ -139,6 +194,8 @@ function greeting() { var h = new Date().getHours(); return (h < 12 ? 'Günaydı
 function renderHeader() {
   $('#hello').textContent = greeting();
   var w = UI.weather, wl = $('#wline');
+  var tp = S.plans[todayStr()];
+  if (tp && tp.lat != null) { var tw = weatherFor(todayStr(), tp); wl.textContent = tp.city + ', bugün ' + (tw.known ? tw.temp + '°' : 'hava bilgisi bekleniyor'); return; }
   wl.textContent = w ? (S.settings.city + ', bugün ' + (UI.manualTemp != null ? UI.manualTemp : w.temp) + '°') : S.settings.city + ' için hava bilgisi alınamadı';
 }
 function emptyCloset() {
@@ -350,9 +407,84 @@ function viewDiary() {
   return h;
 }
 
+/* ---------- takvim ---------- */
+var MODE_SHORT = { gunluk: '', okul: 'Okul', ders_prova: 'Ders + prova', tam_prova: 'Tam gün prova', dugun: 'Düğün', kamera: 'Kamera önü' };
+function addDays(n) { var d = new Date(); d.setDate(d.getDate() + n); return L.dayStr(d); }
+function setPlan(date, patch) {
+  var p = S.plans[date] = Object.assign(S.plans[date] || {}, patch);
+  if (patch.mode === 'gunluk') delete p.mode;
+  cleanPlan(date); UI.today.key = ''; save(); renderHeader();
+}
+function cleanPlan(date) { var p = S.plans[date]; if (p && !p.mode && p.lat == null && !p.slots) delete S.plans[date]; }
+function planChanged() { if (UI.plan) UI.plan.edited = true; }
+function wText(w) { return w.known ? (w.tMorning != null && w.tAfternoon != null ? w.tMorning + '° / ' + w.tAfternoon + '°' : w.temp + '°') + (w.rain ? ', yağmur ihtimali' : '') : 'hava tahmini yok'; }
+function dirtyIn(slots) { return Object.keys(slots || {}).map(function (k) { return getItem(slots[k]); }).filter(function (i) { return i && i.state !== 'temiz'; }); }
+function viewCal() {
+  if (UI.calDay) return viewCalDay();
+  var h = '<h2>Takvim</h2><p class="sub">Önümüzdeki 14 gün. Bir güne dokun, o günün modunu, gideceğin yeri ve kombinini ayarla.</p>';
+  for (var i = 0; i < 14; i++) {
+    var date = addDays(i), p = S.plans[date] || {}, w = weatherFor(date, p), sl = resolveSlots(p.slots);
+    var tags = [i === 0 ? 'Bugün' : i === 1 ? 'Yarın' : '', MODE_SHORT[p.mode || 'gunluk'], p.city || ''].filter(Boolean);
+    h += '<button class="log" style="width:100%;text-align:left;cursor:pointer;display:block" data-act="cal-day" data-date="' + date + '">' +
+      '<div class="row" style="margin:0;justify-content:space-between"><b>' + fmtDate(date) + '</b><span class="small sub">' + esc(wText(w)) + '</span></div>' +
+      (tags.length ? '<div>' + tags.map(function (t) { return '<span class="tag">' + esc(t) + '</span>'; }).join('') + '</div>' : '');
+    if (sl) {
+      h += '<div class="parts">' + L.SLOT_ORDER.map(function (k) { return sl[k] ? '<div class="thumb" style="' + thumbStyle(sl[k]) + '"></div>' : ''; }).join('') + '</div>';
+      var dz = dirtyIn(p.slots);
+      if (dz.length) h += '<p class="small" style="color:var(--warn)">' + dz.map(function (x) { return esc(x.name); }).join(', ') + ' şu an ' + (dz.length > 1 ? 'çamaşırda ya da ütü bekliyor' : (dz[0].state === 'kirli' ? 'çamaşırda' : 'ütü bekliyor')) + '.</p>';
+    } else h += '<p class="small sub" style="margin:4px 0 0">Kombin planlanmadı</p>';
+    h += '</button>';
+  }
+  return h;
+}
+function ensurePlan() {
+  var date = UI.calDay, p = S.plans[date] || {}, c = ctxFor(date);
+  var key = [date, JSON.stringify(p), c.weather.temp, S.items.length, S.items.map(function (i) { return i.state; }).join('')].join('#');
+  if (!UI.plan || UI.plan.key !== key) UI.plan = { key: key, idx: 0, ranked: L.missingHint(S.items) ? [] : L.suggest(c), slots: null };
+  if (!UI.plan.slots) {
+    var ps = resolveSlots(p.slots);
+    if (ps && UI.plan.idx === 0) { UI.plan.slots = ps; UI.plan.saved = true; UI.plan.flags = { warns: [] }; }
+    else {
+      var r = UI.plan.ranked, o = r.length ? r[UI.plan.idx % r.length] : null;
+      UI.plan.slots = o ? Object.assign({}, o.slots) : null; UI.plan.flags = o ? o.flags : null; UI.plan.saved = false;
+    }
+  }
+}
+function viewCalDay() {
+  var date = UI.calDay, p = S.plans[date] || {}, w = weatherFor(date, p), pl = placeOf(p);
+  ensurePlan();
+  var h = '<div class="row" style="margin-top:0"><button class="btn alt sm" data-act="cal-back">Takvime dön</button></div><h2>' + fmtDate(date) + '</h2>';
+  h += '<p class="sub">' + esc(pl.city) + ': ' + esc(wText(w)) + '</p>';
+  h += '<p class="sub small" style="margin:10px 0 0">O gün ne var?</p><div class="chips">' + Object.keys(L.MODES).map(function (m) {
+    return '<button class="chip" data-act="cal-mode" data-m="' + m + '" aria-pressed="' + ((p.mode || 'gunluk') === m) + '">' + L.MODES[m] + '</button>'; }).join('') + '</div>';
+  h += '<label class="l" for="c-city">Nerede olacaksın?</label><div class="row" style="margin:0"><input type="text" id="c-city" placeholder="Şehir yaz, örn. Ankara" value="' + esc(p.city || '') + '" style="flex:1"><button class="btn alt sm" data-act="cal-city-find">Ara</button>' +
+    (p.lat != null ? '<button class="btn alt sm" data-act="cal-home">' + esc(S.settings.city) + '’a dön</button>' : '') + '</div>';
+  (UI.calCity || []).forEach(function (c, i) { h += '<button class="opt" data-act="cal-city-pick" data-i="' + i + '">' + esc(c.name) + (c.sub ? ' · ' + esc(c.sub) : '') + '</button>'; });
+  if (!w.known) h += '<p class="small sub">Bu tarih için hava tahmini henüz yok ya da internet bağlantısı yok. Tahmin en fazla 16 gün ilerisi için gelir.</p>';
+  var s = UI.plan.slots;
+  h += '<h3 style="margin-top:20px">' + (UI.plan.saved ? 'Planladığın kombin' : 'Önerim') + '</h3>';
+  if (!s) {
+    h += '<div class="bubble warnbox">' + (L.missingHint(S.items) || 'Bu gün için uygun kombin çıkaramadım. Başka bir mod seç ya da dolabına parça ekle.') + '</div>';
+  } else {
+    L.SLOT_ORDER.forEach(function (sl) { var it = s[sl]; if (it) h += slotRow(sl, it).replace('data-act="swap"', 'data-act="swap-plan"'); });
+    var notes = [];
+    var dz = dirtyIn(slotIds(s));
+    dz.forEach(function (x) { notes.push('<b>' + esc(x.name) + '</b> şu an ' + (x.state === 'kirli' ? 'çamaşırda' : 'ütü bekliyor') + '. O güne kadar hazır olmasını unutma.'); });
+    ((UI.plan.flags && UI.plan.flags.warns) || []).forEach(function (x) { if (!/çamaşırda/.test(x.warn)) notes.push('Dikkat: <b>' + esc(x.name) + '</b> ' + esc(x.warn) + '.'); });
+    if (w.known && w.tMorning - w.tAfternoon <= -6 && (s.katman || s.dis)) notes.push('Sabah ' + w.tMorning + '°, öğleden sonra ' + w.tAfternoon + '°. Katmanlı giyin.');
+    if (w.rain) notes.push('O gün yağmur ihtimali var.');
+    if (notes.length) h += '<div class="bubble">' + notes.join('<br><br>') + '</div>';
+    h += '<div class="row">' + (UI.plan.saved && !UI.plan.edited ? '' : '<button class="btn" data-act="plan-save">' + (UI.plan.saved ? 'Değişikliği kaydet' : 'Bu kombini planla') + '</button>') +
+      '<button class="btn alt" data-act="plan-next">' + (UI.plan.saved ? 'Başka öneri göster' : 'Başka bir şey') + '</button>' +
+      (UI.plan.saved ? '<button class="btn danger sm" data-act="plan-clear">Planı sil</button>' : '') + '</div>';
+  }
+  if (S.plans[date]) h += '<button class="btn alt sm" data-act="plan-clear-all">Bu günü tamamen temizle</button>';
+  return h;
+}
+
 function render() {
   var v = $('#view'), tab = UI.tab;
-  var fn = { today: viewToday, closet: viewCloset, add: viewAdd, winter: viewWinter, diary: viewDiary }[tab];
+  var fn = { today: viewToday, cal: viewCal, closet: viewCloset, add: viewAdd, winter: viewWinter, diary: viewDiary }[tab];
   var scroll = window.scrollY;
   v.innerHTML = fn();
   document.querySelectorAll('nav button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); });
@@ -372,12 +504,12 @@ function confirmSheet(msg, label, fn) {
   UI.confirmFn = fn;
   openSheet('<h3>' + esc(msg) + '</h3><div class="row"><button class="btn danger" data-act="confirm-yes">' + esc(label) + '</button><button class="btn alt" data-act="sheet-close">Vazgeç</button></div>');
 }
-function swapSheet(slot) {
-  var s = UI.today.slots, opts = L.swapOptions(s, slot, ctx());
+function swapSheet(slot, tg) {
+  var s = tg === 'plan' ? UI.plan.slots : UI.today.slots, opts = L.swapOptions(s, slot, tg === 'plan' ? ctxFor(UI.calDay) : ctx());
   var h = '<h3>' + L.SLOT_LABEL[slot] + ' için seçenekler</h3><p class="sub small">Yüzdeler rengin bu kombinle uyumunu gösterir.</p>';
-  opts.forEach(function (o) { h += '<button class="opt" data-act="pick" data-slot="' + slot + '" data-id="' + o.item.id + '"><span class="thumb" style="width:44px;height:44px;' + thumbStyle(o.item) + '"></span><span>' + esc(o.item.name) + '</span><span class="pct">%' + o.pct + '</span></button>'; });
+  opts.forEach(function (o) { h += '<button class="opt" data-act="pick" data-tg="' + (tg || '') + '" data-slot="' + slot + '" data-id="' + o.item.id + '"><span class="thumb" style="width:44px;height:44px;' + thumbStyle(o.item) + '"></span><span>' + esc(o.item.name) + '</span><span class="pct">%' + o.pct + '</span></button>'; });
   if (!opts.length) h += '<p>Bu türde başka uygun parçan yok. Ekle sekmesinden yenisini ekleyebilirsin.</p>';
-  if (['katman', 'dis', 'canta'].indexOf(slot) >= 0) h += '<button class="btn alt" data-act="pick-none" data-slot="' + slot + '">Bunu kombinden çıkar</button>';
+  if (['katman', 'dis', 'canta'].indexOf(slot) >= 0) h += '<button class="btn alt" data-act="pick-none" data-tg="' + (tg || '') + '" data-slot="' + slot + '">Bunu kombinden çıkar</button>';
   openSheet(h);
 }
 function ownSheet() {
@@ -504,7 +636,7 @@ function importBackup(text) {
     Object.keys(j.thumbs || {}).forEach(function (k) { ops.push(DB.set('thumbs', k, j.thumbs[k])); });
     return Promise.all(ops);
   }).then(function () {
-    S = Object.assign({ items: [], logs: [], families: {}, removed: [], dislikes: [], settings: S.settings }, j.state);
+    S = Object.assign({ items: [], logs: [], families: {}, removed: [], dislikes: [], plans: {}, settings: S.settings }, j.state);
     S.settings = Object.assign({ name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null }, S.settings);
     P = j.thumbs || {}; UI.today.key = ''; applyTheme(); return save();
   }).then(function () { closeSheet(); render(); renderHeader(); toast('Yedek yüklendi, dolabın geri geldi.'); });
@@ -633,7 +765,7 @@ document.addEventListener('click', function (e) {
     case 'dislike':
       var ds = UI.today.slots, dp = ['ust', 'alt', 'elbise', 'katman'].map(function (k) { return ds[k] && ds[k].id; }).filter(Boolean);
       S.dislikes.push({ parts: dp, date: L.dayStr(new Date()) }); save(); UI.today.key = ''; render(); toast('Tamam, bu eşleşmeyi daha az önereceğim.'); break;
-    case 'mode': UI.mode = d.m; S.settings.modeDay = { date: L.dayStr(new Date()), mode: d.m }; save(); UI.today.key = ''; render(); break;
+    case 'mode': UI.mode = d.m; S.settings.modeDay = { date: L.dayStr(new Date()), mode: d.m }; if (S.plans[todayStr()]) { S.plans[todayStr()].mode = d.m === 'gunluk' ? undefined : d.m; } save(); UI.today.key = ''; render(); break;
     case 'wash-all': S.items.forEach(function (i) { if (i.state === 'kirli') i.state = 'temiz'; }); UI.today.key = ''; save(); render(); toast('Hepsi temiz, tekrar önerebilirim.'); break;
     case 'iron-all': S.items.forEach(function (i) { if (i.state === 'utu') i.state = 'temiz'; }); UI.today.key = ''; save(); render(); toast('Ütülendi olarak işaretledim.'); break;
     case 'fset': UI.form[d.k] = d.v; if (d.k === 'altTur' && d.v === 'pantolon') UI.form.boy = ''; render(); break;
@@ -661,8 +793,24 @@ document.addEventListener('click', function (e) {
       parts.forEach(function (pid) { var pi = getItem(pid); if (pi && pi.state === 'kirli') pi.state = 'temiz'; });
       closeSheet(); addLog(parts, slots, 'ben'); break;
     case 'swap': swapSheet(d.slot); break;
-    case 'pick': UI.today.slots[d.slot] = getItem(d.id); closeSheet(); render(); toast('Değiştirdim, güzel oldu.'); break;
-    case 'pick-none': UI.today.slots[d.slot] = null; closeSheet(); render(); break;
+    case 'pick': var tgS = d.tg === 'plan' ? UI.plan.slots : UI.today.slots; tgS[d.slot] = getItem(d.id); if (d.tg === 'plan') planChanged(); closeSheet(); render(); toast('Değiştirdim, güzel oldu.'); break;
+    case 'pick-none': (d.tg === 'plan' ? UI.plan.slots : UI.today.slots)[d.slot] = null; if (d.tg === 'plan') planChanged(); closeSheet(); render(); break;
+    case 'swap-plan': swapSheet(d.slot, 'plan'); break;
+    case 'cal-day': UI.calDay = d.date; UI.plan = null; UI.calCity = null; render(); window.scrollTo(0, 0); break;
+    case 'cal-back': UI.calDay = null; UI.plan = null; render(); break;
+    case 'cal-mode': setPlan(UI.calDay, { mode: d.m }); UI.plan = null; render(); break;
+    case 'cal-home': setPlan(UI.calDay, { city: null, lat: null, lon: null }); UI.plan = null; UI.calCity = null; render(); break;
+    case 'cal-city-find':
+      var cn = $('#c-city').value.trim(); if (!cn) break;
+      fetch('https://geocoding-api.open-meteo.com/v1/search?count=5&language=tr&name=' + encodeURIComponent(cn)).then(function (r) { return r.json(); }).then(function (j) {
+        UI.calCity = (j.results || []).map(function (c) { return { name: c.name, lat: c.latitude, lon: c.longitude, sub: [c.admin1, c.country].filter(Boolean).join(', ') }; });
+        if (!UI.calCity.length) toast('Bulamadım, yazımı kontrol et.'); render();
+      }).catch(function () { toast('İnternet yok gibi, sonra tekrar dene.'); }); break;
+    case 'cal-city-pick': var cc = UI.calCity[+d.i]; setPlan(UI.calDay, { city: cc.name, lat: cc.lat, lon: cc.lon }); UI.calCity = null; UI.plan = null; render(); break;
+    case 'plan-next': UI.plan.idx++; UI.plan.slots = null; render(); break;
+    case 'plan-save': setPlan(UI.calDay, { slots: slotIds(UI.plan.slots) }); UI.plan = null; UI.today.key = ''; render(); toast(fmtDate(UI.calDay) + ' için kombin planlandı.'); break;
+    case 'plan-clear': var pc = S.plans[UI.calDay]; if (pc) { delete pc.slots; cleanPlan(UI.calDay); save(); } UI.plan = null; UI.today.key = ''; render(); toast('Plan silindi.'); break;
+    case 'plan-clear-all': delete S.plans[UI.calDay]; save(); UI.plan = null; UI.today.key = ''; render(); toast('Bu günün planını temizledim.'); break;
     case 'lock': S.families[d.fam] = { lock: !(S.families[d.fam] && S.families[d.fam].lock) }; UI.today.key = ''; save(); render(); break;
     case 'ftype': UI.type = d.t; render(); break;
     case 'item': itemSheet(d.id); break;
@@ -767,7 +915,9 @@ function boot() {
   var allBtn = document.createElement('button'); allBtn.className = 'btn alt'; allBtn.dataset.act = 'crop-all'; allBtn.textContent = 'Tamamını al';
   $('#crop .row').insertBefore(allBtn, $('#crop .row').lastElementChild);
   DB.open().then(function () { return Promise.all([DB.get('kv', 'state'), DB.all('thumbs')]); }).then(function (r) {
-    if (r[0]) { S = r[0]; S.settings = Object.assign({ name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null }, S.settings); S.removed = S.removed || []; S.families = S.families || {}; S.dislikes = S.dislikes || []; }
+    if (r[0]) { S = r[0]; S.settings = Object.assign({ name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null }, S.settings); S.removed = S.removed || []; S.families = S.families || {}; S.dislikes = S.dislikes || []; S.plans = S.plans || {}; }
+    Object.keys(S.plans).forEach(function (k) { if (k < L.dayStr(new Date())) delete S.plans[k]; });
+    var tpl = S.plans[L.dayStr(new Date())]; if (tpl && tpl.mode) UI.mode = tpl.mode;
     var md = S.settings.modeDay; if (md && md.date === L.dayStr(new Date())) UI.mode = md.mode;
     P = r[1] || {};
   }).catch(function () { toast('Kayıtlı veriye ulaşamadım, boş başlıyorum.'); }).then(function () {

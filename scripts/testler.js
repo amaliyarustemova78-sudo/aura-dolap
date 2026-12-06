@@ -157,4 +157,13 @@ t('çamaşırdaki parça önerilmez', () => {
   assert(r.every(o => o.slots.alt.color === 'Bej'));
 });
 
+t('planlama: ileri günde çamaşırdaki parça uyarıyla önerilir, planlanan kombin tekrar edilmez', () => {
+  const u = it('ust', 'Beyaz'), a = it('alt', 'Siyah', { state: 'kirli' }), a2 = it('alt', 'Bej');
+  const r = L.suggest({ items: [u, a, a2], logs: [], families: {}, today, weather: W(20), allowDirty: true, seed: 'a' });
+  const dirty = r.find(o => o.slots.alt.id === a.id);
+  assert(dirty && dirty.flags.warns.some(w => /çamaşırda/.test(w.warn)));
+  const r2 = L.suggest({ items: [u, a, a2], logs: [], families: {}, today, weather: W(20), allowDirty: true, seed: 'a', extraRecent: [L.baseKeyIds({ ust: u.id, alt: a2.id })] });
+  assert(r2.every(o => o.slots.alt.id !== a2.id));
+});
+
 console.log('\n' + n + ' test geçti');
