@@ -458,10 +458,66 @@ function packingList(days, w, mode, custom) {
   return out;
 }
 
+// Eksik parça: dolaba eklense en çok yeni kombin açacak temel parçalar (alışveriş linki yok)
+var BASICS = [
+  { name: 'Beyaz gömlek', type: 'ust', color: 'Beyaz' }, { name: 'Siyah body', type: 'ust', color: 'Siyah' },
+  { name: 'Krem triko kazak', type: 'ust', color: 'Krem', kalinlik: 'kalin' }, { name: 'Gri kazak', type: 'ust', color: 'Gri', kalinlik: 'kalin' },
+  { name: 'Pudra bluz', type: 'ust', color: 'Pudra', kalinlik: 'ince' },
+  { name: 'Siyah blazer', type: 'katman', color: 'Siyah' }, { name: 'Bej hırka', type: 'katman', color: 'Bej', kalinlik: 'kalin' },
+  { name: 'Lacivert blazer', type: 'katman', color: 'Lacivert' },
+  { name: 'Siyah pantolon', type: 'alt', color: 'Siyah', altTur: 'pantolon' }, { name: 'Siyah midi etek', type: 'alt', color: 'Siyah', altTur: 'etek', boy: 'midi' },
+  { name: 'Krem pantolon', type: 'alt', color: 'Krem', altTur: 'pantolon' }, { name: 'Gri midi etek', type: 'alt', color: 'Gri', altTur: 'etek', boy: 'midi' },
+  { name: 'Mavi kot pantolon', type: 'alt', color: 'Mavi', altTur: 'pantolon' }
+];
+function gapAnalysis(items) {
+  var have = items.filter(function (i) { return i.state !== 'yok'; });
+  var tops = have.filter(function (i) { return i.type === 'ust' || i.type === 'katman'; }), alts = have.filter(function (i) { return i.type === 'alt'; });
+  var out = [];
+  BASICS.forEach(function (b) {
+    if (have.some(function (i) { return i.type === b.type && i.color === b.color && (b.type !== 'alt' || !b.altTur || i.altTur === b.altTur || !i.altTur); })) return;
+    var n = 0;
+    if (b.type === 'alt') tops.forEach(function (t) { if (colorScore(t.color, b.color) >= 80) n++; });
+    else alts.forEach(function (a) { if (colorScore(b.color, a.color) >= 80) n++; });
+    if (b.type === 'katman') n += have.filter(function (i) { return i.type === 'elbise' && colorScore(i.color, b.color) >= 80; }).length;
+    if (n >= 2) out.push({ item: b, n: n });
+  });
+  return out.sort(function (x, y) { return y.n - x.n; }).slice(0, 5);
+}
+
+// Aylık özet: renk ve parça kullanımı, geçen ayla karşılaştırma
+function monthlySummary(logs, items, ym) {
+  var byId = {}; items.forEach(function (i) { byId[i.id] = i; });
+  function month(m) {
+    var ls = logs.filter(function (l) { return l.date.slice(0, 7) === m; }), colors = {}, wear = {}, total = 0, own = 0, modes = {};
+    ls.forEach(function (l) {
+      if (l.kaynak === 'ben') own++;
+      if (l.mode) modes[l.mode] = (modes[l.mode] || 0) + 1;
+      l.parts.forEach(function (id) {
+        var it = byId[id]; if (!it) return;
+        wear[id] = (wear[id] || 0) + 1;
+        if (['ust', 'katman', 'alt', 'elbise', 'dis'].indexOf(it.type) >= 0) { colors[it.color] = (colors[it.color] || 0) + 1; total++; }
+      });
+    });
+    var cl = Object.keys(colors).map(function (c) { return { color: c, n: colors[c], pct: Math.round(100 * colors[c] / total) }; }).sort(function (a, b) { return b.n - a.n; });
+    var top = Object.keys(wear).map(function (id) { return { item: byId[id], n: wear[id] }; }).sort(function (a, b) { return b.n - a.n; }).slice(0, 5);
+    return { days: ls.length, own: own, colors: cl, top: top, modes: modes };
+  }
+  var p = ym.split('-'), prev = (+p[1] === 1 ? (+p[0] - 1) + '-12' : p[0] + '-' + ('0' + (+p[1] - 1)).slice(-2));
+  var cur = month(ym), old = month(prev), notes = [];
+  if (cur.colors[0]) notes.push('Bu ay en çok ' + cur.colors[0].color.toLocaleLowerCase('tr') + ' giydin (%' + cur.colors[0].pct + ').');
+  if (old.days && cur.days) {
+    var oldMap = {}; old.colors.forEach(function (c) { oldMap[c.color] = c.pct; });
+    cur.colors.forEach(function (c) { var d = c.pct - (oldMap[c.color] || 0); if (d >= 15) notes.push(c.color + ' geçen aya göre arttı.'); });
+    old.colors.forEach(function (c) { var nw = cur.colors.filter(function (x) { return x.color === c.color; })[0]; if (c.pct - (nw ? nw.pct : 0) >= 15) notes.push(c.color + ' geçen aya göre azaldı.'); });
+  }
+  var unworn = items.filter(function (i) { return ['ust', 'katman', 'alt', 'elbise'].indexOf(i.type) >= 0 && !logs.some(function (l) { return l.date.slice(0, 7) === ym && l.parts.indexOf(i.id) >= 0; }); }).length;
+  return { ym: ym, cur: cur, prev: old, notes: notes, unworn: unworn };
+}
+
 var api = {
   COLORS: COLORS, TYPES: TYPES, TYPE_SHORT: TYPE_SHORT, SEASONS: SEASONS, SLOT_TYPES: SLOT_TYPES,
   SLOT_LABEL: SLOT_LABEL, SLOT_ORDER: SLOT_ORDER, NEUTRALS: NEUTRALS, MODES: MODES, AKS_TUR: AKS_TUR, METAL: METAL,
-  pickAccessories: pickAccessories, packingList: packingList,
+  pickAccessories: pickAccessories, packingList: packingList, gapAnalysis: gapAnalysis, monthlySummary: monthlySummary,
   modeCheck: modeCheck, learn: learn, pairKeys: pairKeys,
   colorScore: colorScore, dayStr: dayStr, daysBetween: daysBetween, usage: usage, seasonStatus: seasonStatus,
   suggest: suggest, swapOptions: swapOptions, missingHint: missingHint, winterRecipes: winterRecipes,

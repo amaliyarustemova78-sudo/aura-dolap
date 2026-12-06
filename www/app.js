@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 var L = window.AuraLogic;
-var VERSION = '0.5.0';
+var VERSION = '0.6.0';
 var AI = window.AuraAI;
 var STATE_LABEL = { temiz: 'Temiz', kirli: 'Çamaşırda', utu: 'Ütü bekliyor' };
 
@@ -49,7 +49,7 @@ var DB = {
 
 var S = { items: [], logs: [], families: {}, removed: [], dislikes: [], plans: {}, trips: [], packCustom: { added: [], removed: [] }, settings: { name: 'Amalia', city: 'Yozgat', lat: 39.82, lon: 34.8, repeatDays: 7, theme: '', lastWeather: null } };
 var P = {}; // küçük fotoğraflar
-var UI = { tab: 'today', q: '', type: '', form: null, opics: null, weather: null, manualTemp: null, mode: 'gunluk', must: null, calView: null, fc: {}, fcBusy: {}, calDay: null, plan: null, today: { ranked: [], idx: 0, slots: null, key: '' } };
+var UI = { tab: 'today', q: '', type: '', form: null, opics: null, weather: null, manualTemp: null, mode: 'gunluk', must: null, chat: [], chatBusy: false, sumYm: null, calView: null, fc: {}, fcBusy: {}, calDay: null, plan: null, today: { ranked: [], idx: 0, slots: null, key: '' } };
 var saveTimer;
 function save() { return DB.set('kv', 'state', S).catch(function () { toast('Kaydedemedim. Depolama dolu olabilir.'); }); }
 
@@ -213,7 +213,7 @@ function viewToday() {
   ensureToday();
   var hint = L.missingHint(S.items);
   if (hint) return '<div class="bubble">' + hint + '</div><div class="row"><button class="btn" data-act="goto" data-tab="add">Parça ekle</button></div>';
-  var o = curOutfit(), w = curWeather(), h = modeRow();
+  var o = curOutfit(), w = curWeather(), h = '<button class="btn alt" style="width:100%;margin-top:8px" data-act="goto" data-tab="chat">Bana sor: “Yarın ne giyeyim?”</button>' + modeRow();
   if (UI.must) h += '<div class="row"><button class="btn alt sm" data-act="must-off">Normal önerilere dön</button></div>';
   var todayLog = S.logs.filter(function (l) { return l.date === L.dayStr(new Date()); })[0];
   if (todayLog) {
@@ -417,7 +417,7 @@ function viewWinter() {
 
 function viewDiary() {
   var logs = S.logs.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
-  var h = '<h2>Kombin günlüğü</h2>';
+  var h = '<h2>Kombin günlüğü</h2>' + (S.items.length ? viewSummary() : '');
   if (!logs.length) return h + '<div class="empty"><p>Giydiğin kombinleri “Bunu giyiyorum” ya da “Kendi kombinimi giydim” ile kaydedince burada görürsün.</p></div>';
   var ym = L.dayStr(new Date()).slice(0, 7);
   h += '<p class="sub">Bu ay ' + logs.filter(function (l) { return l.date.slice(0, 7) === ym; }).length + ' kombin kaydettin.</p>';
@@ -507,9 +507,86 @@ function viewCalDay() {
   return h;
 }
 
+/* ---------- sohbet ---------- */
+function idsToSlots(ids) {
+  var o = { ust: null, alt: null, elbise: null, katman: null, dis: null, ayak: null, canta: null }, aks = 0;
+  ids.map(getItem).filter(Boolean).forEach(function (it) {
+    var t = it.type;
+    if (t === 'aksesuar') { if (aks < 3) o['aks' + (++aks)] = it; return; }
+    if (t === 'katman') { if (!o.katman) o.katman = it; else if (!o.ust) o.ust = it; return; }
+    if (!o[t]) o[t] = it;
+  });
+  if (!o.ust && !o.elbise && o.katman) { o.ust = o.katman; o.katman = null; }
+  return o;
+}
+function chatContext() {
+  var pl = placeOf(null), fc = UI.fc[pl.key] || {}, f = [], p = [];
+  for (var i = 0; i < 7; i++) {
+    var d = addDays(i), w = fc[d];
+    if (w) f.push(d + ': ' + w.tMorning + '°/' + w.tAfternoon + '°' + (w.rain ? ' yağmur' : ''));
+    var pp = S.plans[d];
+    if (pp) p.push(d + ': ' + [pp.mode ? L.MODES[pp.mode] : '', pp.city || '', pp.slots ? 'kombin planlı' : ''].filter(Boolean).join(', '));
+  }
+  return { name: S.settings.name, today: todayStr(), weekday: GUNLER[new Date().getDay()], city: S.settings.city, forecast: f.join('; '), plans: p.join('; '), items: S.items };
+}
+function viewChat() {
+  ensureForecast(placeOf(null));
+  var h = '<div class="row" style="margin-top:0"><button class="btn alt sm" data-act="goto" data-tab="today">Bugün’e dön</button></div><h2>Bana sor</h2>';
+  if (!aiOn()) return h + '<div class="bubble">Yazışarak öneri için Ayarlar’a yapay zeka anahtarını yapıştır.</div>';
+  if (!UI.chat.length) h += '<div class="bubble">Ne giyeceğini sor, dolabındaki parçalarla cevap vereyim. Örneğin “Yarın sabah dersim, akşam provam var” ya da “Cumartesi düğünde görevliyim, şık ama rahat bir şey”.</div>' +
+    '<div class="chips">' + ['Yarın ne giyeyim?', 'Bu hafta okul için 3 kombin', 'Pudra elbisemi kışın nasıl giyerim?'].map(function (q) { return '<button class="chip" data-act="chat-quick" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
+  UI.chat.forEach(function (m, mi) {
+    if (m.role === 'user') { h += '<div class="bubble" style="margin-left:15%;border-radius:22px 22px 6px 22px;background:var(--accent);color:var(--accent-ink);border-color:var(--accent)">' + esc(m.text) + '</div>'; return; }
+    h += '<div class="bubble" style="margin-right:10%">' + esc(m.text).replace(/\n/g, '<br>') + '</div>';
+    (m.outfits || []).forEach(function (o, oi) {
+      var sl = idsToSlots(o.ids);
+      h += '<div class="log"><b>' + esc(o.label) + '</b>' + (o.date ? ' <span class="tag">' + fmtDate(o.date) + '</span>' : '') +
+        '<div class="parts">' + L.SLOT_ORDER.map(function (k) { return sl[k] ? '<div class="thumb" style="' + thumbStyle(sl[k]) + '" title="' + esc(sl[k].name) + '"></div>' : ''; }).join('') + '</div>' +
+        '<p class="small sub">' + L.SLOT_ORDER.map(function (k) { return sl[k] ? esc(sl[k].name) : ''; }).filter(Boolean).join(', ') + '</p><div class="row" style="margin-bottom:0">' +
+        (!o.date || o.date === todayStr() ? '<button class="btn sm" data-act="chat-today" data-m="' + mi + '" data-o="' + oi + '">Bugüne uygula</button>' : '') +
+        (o.date && o.date > todayStr() && L.daysBetween(todayStr(), o.date) < 14 ? '<button class="btn sm" data-act="chat-plan" data-m="' + mi + '" data-o="' + oi + '">' + fmtDate(o.date) + ' için planla</button>' : '') +
+        '<button class="btn alt sm" data-act="chat-card" data-m="' + mi + '" data-o="' + oi + '">Kart</button></div></div>';
+    });
+  });
+  if (UI.chatBusy) h += '<div class="bubble" style="margin-right:10%">Dolabına bakıyorum…</div>';
+  h += '<div class="row"><input type="text" id="chat-in" placeholder="Yaz…" style="flex:1"' + (UI.chatBusy ? ' disabled' : '') + '><button class="btn" data-act="chat-send"' + (UI.chatBusy ? ' disabled' : '') + '>Gönder</button></div>';
+  if (UI.chat.length) h += '<button class="btn alt sm" data-act="chat-clear">Sohbeti temizle</button>';
+  return h;
+}
+function sendChat(msg) {
+  msg = (msg || '').trim(); if (!msg || UI.chatBusy) return;
+  var hist = UI.chat.slice(-8);
+  UI.chat.push({ role: 'user', text: msg }); UI.chatBusy = true; render(); window.scrollTo(0, document.body.scrollHeight);
+  AI.chat(S.settings.aiKey, chatContext(), hist, msg).then(function (r) {
+    UI.chat.push({ role: 'ai', text: r.reply, outfits: r.outfits });
+  }).catch(function (err) { UI.chat.push({ role: 'ai', text: AI.message(err && err.code) }); })
+    .then(function () { UI.chatBusy = false; if (UI.tab === 'chat') { render(); window.scrollTo(0, document.body.scrollHeight); var ci = $('#chat-in'); if (ci) ci.focus(); } });
+}
+
+/* ---------- özet ---------- */
+function viewSummary() {
+  var ym = UI.sumYm || todayStr().slice(0, 7), r = L.monthlySummary(S.logs, S.items, ym), p = ym.split('-');
+  var h = '<div class="recipe"><div class="row" style="margin:0;justify-content:space-between"><h3>' + AYLAR[+p[1] - 1] + ' ' + p[0] + ' özeti</h3><span><button class="iconbtn" data-act="sum-prev" aria-label="Önceki ay">‹</button> <button class="iconbtn" data-act="sum-next" aria-label="Sonraki ay">›</button></span></div>';
+  if (!r.cur.days) return h + '<p class="sub small">Bu ay henüz kombin kaydetmedin.</p></div>';
+  h += '<p>' + r.cur.days + ' gün kombin kaydettin' + (r.cur.own ? ', ' + r.cur.own + ' tanesini kendin kurdun' : '') + '. ' + r.notes.map(esc).join(' ') + '</p>';
+  r.cur.colors.slice(0, 6).forEach(function (c) {
+    h += '<div class="row" style="margin:6px 0;flex-wrap:nowrap"><span style="width:84px" class="small">' + esc(c.color) + '</span><div style="flex:1;height:14px;border-radius:8px;background:var(--line)"><div style="height:14px;border-radius:8px;width:' + c.pct + '%;background:' + (L.COLORS[c.color] || '#999') + ';border:1px solid var(--line)"></div></div><span class="small" style="width:44px;text-align:right">%' + c.pct + '</span></div>';
+  });
+  if (r.cur.top.length) h += '<p class="small sub" style="margin-top:10px">En çok giydiklerin: ' + r.cur.top.map(function (x) { return esc(x.item.name) + ' (' + x.n + ')'; }).join(', ') + '</p>';
+  if (r.unworn) h += '<p class="small sub">Bu ay hiç giymediğin ' + r.unworn + ' kıyafet var. Dolabım’daki “Uzun süredir giymediklerin” bölümüne bakabilirsin.</p>';
+  h += '</div>';
+  var g = L.gapAnalysis(S.items);
+  if (g.length) {
+    h += '<div class="recipe"><h3>Dolabında eksik olanlar</h3><p class="sub small">Alışveriş önerisi değil, sadece fikir: bu temel parçalardan biri olsa, dolabındaki parçalarla şu kadar yeni kombin çıkar.</p>';
+    g.forEach(function (x) { h += '<div class="slot"><div class="thumb" style="width:44px;height:44px;background:' + (L.COLORS[x.item.color] || '#ccc') + '"></div><div class="t"><b>' + esc(x.item.name) + '</b><small>' + x.n + ' yeni kombin</small></div></div>'; });
+    h += '</div>';
+  }
+  return h;
+}
+
 function render() {
   var v = $('#view'), tab = UI.tab;
-  var fn = { today: viewToday, cal: viewCal, closet: viewCloset, add: viewAdd, winter: viewWinter, diary: viewDiary }[tab];
+  var fn = { chat: viewChat, today: viewToday, cal: viewCal, closet: viewCloset, add: viewAdd, winter: viewWinter, diary: viewDiary }[tab];
   var scroll = window.scrollY;
   v.innerHTML = fn();
   document.querySelectorAll('nav button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); });
@@ -852,7 +929,7 @@ function wearOutfit() {
 function addLog(parts, slots, kaynak) {
   var d = L.dayStr(new Date());
   S.logs = S.logs.filter(function (l) { return l.date !== d; });
-  S.logs.push({ id: uid(), date: d, parts: parts, slots: slots, kaynak: kaynak });
+  S.logs.push({ id: uid(), date: d, parts: parts, slots: slots, kaynak: kaynak, mode: UI.mode });
   UI.today.key = ''; save(); render();
   toast(kaynak === 'ben' ? 'Kendi kombinini kaydettim, zevkini öğreniyorum.' : 'Kaydettim. Bu kombin bir süre dinlenecek.');
 }
@@ -1021,6 +1098,16 @@ document.addEventListener('click', function (e) {
     case 'card-plan': var pp = S.plans[UI.calDay] || {}; cardSheet(UI.plan.slots, cardInfo(UI.calDay, pp.mode, weatherFor(UI.calDay, pp), placeOf(pp).city)); break;
     case 'card-log': var lg = S.logs.filter(function (l) { return l.id === d.id; })[0]; if (lg) cardSheet(logSlots(lg), cardInfo(lg.date, null, null, '')); break;
     case 'card-share': shareCard(); break;
+    case 'chat-send': sendChat($('#chat-in').value); break;
+    case 'chat-quick': sendChat(d.q); break;
+    case 'chat-clear': UI.chat = []; render(); break;
+    case 'chat-today': var co = UI.chat[+d.m].outfits[+d.o]; ensureToday(); UI.today.slots = idsToSlots(co.ids); go('today'); toast('Bugünün kombini bu oldu.'); break;
+    case 'chat-plan': var cp = UI.chat[+d.m].outfits[+d.o]; setPlan(cp.date, { slots: slotIds(idsToSlots(cp.ids)) }); toast(fmtDate(cp.date) + ' için planladım.'); break;
+    case 'chat-card': var cc2 = UI.chat[+d.m].outfits[+d.o]; cardSheet(idsToSlots(cc2.ids), Object.assign(cardInfo(cc2.date || todayStr(), null, null, ''), { title: cc2.label })); break;
+    case 'sum-prev': case 'sum-next':
+      var sp = (UI.sumYm || todayStr().slice(0, 7)).split('-'), sy = +sp[0], sm = +sp[1] + (a === 'sum-next' ? 1 : -1);
+      if (sm < 1) { sm = 12; sy--; } if (sm > 12) { sm = 1; sy++; }
+      UI.sumYm = sy + '-' + ('0' + sm).slice(-2); render(); break;
     case 'must': UI.must = d.id; UI.today.key = ''; go('today'); break;
     case 'must-off': UI.must = null; UI.today.key = ''; render(); break;
     case 'trips': UI.calView = 'trips'; render(); window.scrollTo(0, 0); break;
@@ -1100,6 +1187,7 @@ document.addEventListener('change', function (e) {
   }
 });
 document.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter' && e.target.id === 'chat-in') { e.preventDefault(); sendChat(e.target.value); return; }
   if (e.key === 'Escape') { if ($('#sheet').classList.contains('on')) closeSheet(); else if ($('#crop').classList.contains('on')) cropEnd(null); }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset && e.target.dataset.act === 'pick-photo') { e.preventDefault(); e.target.click(); }
 });

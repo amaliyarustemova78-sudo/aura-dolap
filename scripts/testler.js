@@ -208,4 +208,23 @@ t('valiz eşya listesi: kısa ve uzun yolculuk ayrışır, sayılar güne göre'
   assert(uzun.find(x => x.k === 'ic').text.includes('7 adet') && !has(uzun, 'parfum') && uzun.some(x => x.own));
 });
 
+t('eksik parça: olmayan temel parçayı kombin sayısına göre önerir, olanı önermez', () => {
+  const items = [it('ust', 'Bordo'), it('ust', 'Pudra'), it('ust', 'Bej'), it('alt', 'Bordo', { altTur: 'etek' })];
+  const g = L.gapAnalysis(items);
+  const names = g.map(x => x.item.name);
+  assert(names.includes('Siyah pantolon') && g[0].n >= 3);
+  assert(!L.gapAnalysis(items.concat([it('alt', 'Siyah', { altTur: 'pantolon' })])).some(x => x.item.name === 'Siyah pantolon'));
+});
+
+t('aylık özet: en çok giyilen renk ve geçen ayla fark', () => {
+  const b = it('ust', 'Bordo'), s = it('alt', 'Siyah'), bej = it('ust', 'Bej');
+  const logs = [
+    { date: '2026-11-02', parts: [bej.id, s.id], kaynak: 'oneri' }, { date: '2026-11-03', parts: [bej.id, s.id], kaynak: 'oneri' },
+    { date: '2026-12-01', parts: [b.id, s.id], kaynak: 'ben' }, { date: '2026-12-02', parts: [b.id, s.id], kaynak: 'oneri' }, { date: '2026-12-03', parts: [b.id], kaynak: 'ben' }];
+  const r = L.monthlySummary(logs, [b, s, bej], '2026-12');
+  assert(r.cur.days === 3 && r.cur.own === 2 && r.cur.colors[0].color === 'Bordo');
+  assert(r.notes.some(n => /Bordo geçen aya göre arttı/.test(n)) && r.notes.some(n => /Bej geçen aya göre azaldı/.test(n)));
+  assert(L.monthlySummary(logs, [b, s, bej], '2026-01').prev.days === 0);
+});
+
 console.log('\n' + n + ' test geçti');

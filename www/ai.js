@@ -122,7 +122,38 @@ function message(code) {
   }[code] || 'Yapay zeka şu an çalışmadı, biraz sonra tekrar dene.';
 }
 
+function chatPrompt(c, history, msg) {
+  var lines = c.items.map(function (i) {
+    return [i.id, i.name, i.type, i.color, i.season, i.kalinlik || '-', i.boy || '-', i.altTur || '-', i.spor ? 'spor' : '-', i.aksTur || '-', i.metal || '-', i.state === 'temiz' ? 'temiz' : (i.state === 'kirli' ? 'çamaşırda' : 'ütü bekliyor')].join(' | ');
+  });
+  return [
+    'Sen Aura Dolap uygulamasının stil asistanısın. ' + c.name + ' ile konuşuyorsun. Türkçe, samimi, neşeli ama kısa yaz (en fazla 5 cümle).',
+    'Kombinleri SADECE aşağıdaki dolaptaki parçalardan, id ile öner. Dolapta olmayan bir parçayı önerme; gerekirse "dolabında yok" de.',
+    'Çamaşırdaki ya da ütü bekleyen parçaları bugün ve yarın için önerme; daha ileri tarihler için önerirsen yıkamasını hatırlat.',
+    'Her kombinde ya bir üst ile bir alt ya da bir elbise olsun; gerekirse katman (blazer, hırka), dış giyim, ayakkabı, çanta ve en fazla 3 aksesuar ekle. Altın ve gümüş aksesuarı karıştırma.',
+    'Kullanıcının kuralları: düğünde görevli olarak çalışır, kameranın arkasındadır; düğünde mini etek ve derin dekolte yok, topuklu serbest, beyaz ve krem geri planda. Okulda ceket ve etek sever. Dersten sonra prova varsa mini etek yok. Tam gün provada tayt, eşofman, rahat parçalar. Kamera önü çekimde ince çizgili, sık desenli ve parlak kumaştan kaçın. Takımlarının parçalarını ayrı ayrı karıştırmayı sever.',
+    'Bugün: ' + c.today + ' (' + c.weekday + '). Ev şehri: ' + c.city + '.',
+    'Hava tahmini (sabah/öğleden sonra): ' + (c.forecast || 'bilinmiyor'),
+    'Takvimdeki planlar: ' + (c.plans || 'yok'),
+    'Dolap (id | ad | tür | renk | mevsim | kalınlık | boy | alt türü | spor | aksesuar türü | metal | durum):',
+    lines.join('\n'),
+    'Önceki konuşma:', history.map(function (h) { return (h.role === 'user' ? 'Kullanıcı: ' : 'Asistan: ') + h.text; }).join('\n') || '(yok)',
+    'Kullanıcının yeni mesajı: ' + msg,
+    'Yalnızca JSON döndür: {"reply":"kısa cevap","outfits":[{"label":"kısa başlık, örn. Yarın okul","date":"YYYY-MM-DD ya da null","ids":["parça id", "..."]}]}. Kombin gerekmiyorsa outfits boş dizi olsun. En fazla 3 kombin.'
+  ].join('\n');
+}
+
 var api = {
+  chat: function (key, c, history, msg) {
+    var ids = {}; c.items.forEach(function (i) { ids[i.id] = 1; });
+    return call(key, chatPrompt(c, history, msg), null).then(parseJSON).then(function (j) {
+      var outs = (Array.isArray(j.outfits) ? j.outfits : []).slice(0, 3).map(function (o) {
+        return { label: String(o.label || 'Kombin').slice(0, 60), date: /^\d{4}-\d{2}-\d{2}$/.test(o.date || '') ? o.date : null,
+          ids: (Array.isArray(o.ids) ? o.ids : []).filter(function (id) { return ids[id]; }) };
+      }).filter(function (o) { return o.ids.length; });
+      return { reply: String(j.reply || '').trim() || 'Şunlara bir bak:', outfits: outs };
+    });
+  },
   analyzeItem: function (key, dataUrl) { return call(key, promptSingle(), dataUrl).then(parseJSON).then(clean); },
   analyzeOutfit: function (key, dataUrl) {
     return call(key, promptOutfit(), dataUrl).then(parseJSON).then(function (j) {
