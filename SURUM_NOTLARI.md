@@ -1,7 +1,7 @@
-## Aura Dolap 0.3.0
+## Aura Dolap 0.4.0
 
-- **Takvim:** Yeni sekme. Önümüzdeki 14 günü görürsün; her güne mod (okul, prova, düğün…) ve gideceğin şehri yazarsın.
-- **Gideceğin yerin havası:** Uygulama o şehrin o günkü tahminini (16 gün ileriye kadar) alır ve kombini ona göre kurar.
-- **Önceden planlama:** Bir günün kombinini şimdiden planlarsın. O sabah Bugün ekranında hazır gelir; mod ve şehir de kendiliğinden ayarlanır.
-- **Çamaşır kontrolü:** Planladığın parça çamaşırdaysa takvimde kırmızıyla uyarır. İki gün ve daha ilerisi için çamaşırdaki parçalar da önerilebilir, "o güne kadar yıkamayı unutma" notuyla.
-- Planladığın kombinler, yakın günlerde tekrar önerilmez.
+- **Kombin kartı:** Bugün ekranında "Kombin kartını göster" ile kombin, Pinterest tarzı bir kart olarak çizilir. Parçalar dikey dizilir; tarih, mod, şehir, hava ve renk paleti kartın üstünde ve altında yazar.
+- **Arka plan:** Beyaz duvar önünde çekilmiş parçalar kartın zeminine kendiliğinden karışır. Gri ya da renkli duvar önünde çekilmiş parçaların arka planı otomatik silinir.
+- **Paylaş ya da kaydet:** Kartı tek dokunuşla paylaşırsın ya da galeriye kaydedersin.
+- **Takvim ve Günlük:** Planladığın günlerde ve Günlük'teki geçmiş kombinlerinde de "Kart" düğmesi var.
+- Bir parçanın arka planı yanlış silinirse, Dolabım'da o parçaya dokunup arka plan silmeyi kapatabilirsin.

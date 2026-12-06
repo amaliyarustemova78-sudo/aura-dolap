@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 var L = window.AuraLogic;
-var VERSION = '0.3.0';
+var VERSION = '0.4.0';
 var AI = window.AuraAI;
 var STATE_LABEL = { temiz: 'Temiz', kirli: 'Çamaşırda', utu: 'Ütü bekliyor' };
 
@@ -20,8 +20,8 @@ var DB = {
   db: null,
   open: function () {
     return new Promise(function (res, rej) {
-      var r = indexedDB.open('aura-dolap', 1);
-      r.onupgradeneeded = function () { var d = r.result; d.createObjectStore('kv'); d.createObjectStore('photos'); d.createObjectStore('thumbs'); };
+      var r = indexedDB.open('aura-dolap', 2);
+      r.onupgradeneeded = function () { var d = r.result; ['kv', 'photos', 'thumbs', 'cutouts'].forEach(function (n) { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n); }); };
       r.onsuccess = function () { DB.db = r.result; res(); };
       r.onerror = function () { rej(r.error); };
     });
@@ -227,6 +227,7 @@ function viewToday() {
   h += '<div class="bubble">' + (notes.length ? notes.join('<br><br>') : 'Bugün hava ' + w.temp + '°. Bence tam sana göre bir kombin.') + '</div>';
   h += '<div class="row"><button class="btn" data-act="wear">Bunu giyiyorum</button><button class="btn alt" data-act="next">Başka bir şey</button><button class="btn alt sm" data-act="dislike">Bunu sevmedim</button></div>';
   h += '<button class="btn alt" style="width:100%" data-act="own">Kendi kombinimi giydim</button>';
+  h += '<button class="btn alt" style="width:100%;margin-top:10px" data-act="card-today">Kombin kartını göster</button>';
   h += tempRow(w) + '</div></div>';
   return h;
 }
@@ -401,7 +402,7 @@ function viewDiary() {
   h += '<p class="sub">Bu ay ' + logs.filter(function (l) { return l.date.slice(0, 7) === ym; }).length + ' kombin kaydettin.</p>';
   logs.forEach(function (l) {
     var ps = l.parts.map(getItem).filter(Boolean);
-    h += '<div class="log"><div class="row" style="margin:0;justify-content:space-between"><b>' + fmtDate(l.date) + '</b><span><span class="tag">' + (l.kaynak === 'ben' ? 'Kendi kombinim' : 'Önerilen') + '</span><button class="btn alt sm" data-act="log-del" data-id="' + l.id + '">Sil</button></span></div><div class="parts">' +
+    h += '<div class="log"><div class="row" style="margin:0;justify-content:space-between"><b>' + fmtDate(l.date) + '</b><span><span class="tag">' + (l.kaynak === 'ben' ? 'Kendi kombinim' : 'Önerilen') + '</span><button class="btn alt sm" data-act="card-log" data-id="' + l.id + '">Kart</button> <button class="btn alt sm" data-act="log-del" data-id="' + l.id + '">Sil</button></span></div><div class="parts">' +
       ps.map(function (it) { return '<div class="thumb" style="' + thumbStyle(it) + '" title="' + esc(it.name) + '"></div>'; }).join('') + '</div><p class="small sub">' + ps.map(function (i) { return esc(i.name); }).join(', ') + '</p></div>';
   });
   return h;
@@ -476,6 +477,7 @@ function viewCalDay() {
     if (notes.length) h += '<div class="bubble">' + notes.join('<br><br>') + '</div>';
     h += '<div class="row">' + (UI.plan.saved && !UI.plan.edited ? '' : '<button class="btn" data-act="plan-save">' + (UI.plan.saved ? 'Değişikliği kaydet' : 'Bu kombini planla') + '</button>') +
       '<button class="btn alt" data-act="plan-next">' + (UI.plan.saved ? 'Başka öneri göster' : 'Başka bir şey') + '</button>' +
+      '<button class="btn alt sm" data-act="card-plan">Kart</button>' +
       (UI.plan.saved ? '<button class="btn danger sm" data-act="plan-clear">Planı sil</button>' : '') + '</div>';
   }
   if (S.plans[date]) h += '<button class="btn alt sm" data-act="plan-clear-all">Bu günü tamamen temizle</button>';
@@ -529,6 +531,7 @@ function itemSheet(id) {
   h += '<p>' + L.TYPE_SHORT[it.type] + ' · ' + esc(it.color) + ' · ' + L.SEASONS[it.season] + (it.family && it.family !== 'Takımsız' ? ' · ' + esc(it.family) : '') + '</p>';
   h += '<p class="sub small">' + (u ? u.count + ' kez giydin, son giyiş: ' + fmtDate(u.last) : 'Henüz giyildi olarak kaydedilmedi.') + '</p>';
   h += '<div class="chips">' + [['temiz', 'Temiz'], ['kirli', 'Çamaşıra attım'], ['utu', 'Ütü bekliyor']].map(function (p) { return '<button class="chip" data-act="state" data-id="' + id + '" data-s="' + p[0] + '" aria-pressed="' + (it.state === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>';
+  if (P[id]) h += '<div class="switch" style="margin:8px 0"><button type="button" data-act="nocut" data-id="' + id + '" aria-pressed="' + !it.noCut + '" aria-label="Kombin kartında arka planı sil"></button><span>' + (it.noCut ? 'Kombin kartında arka planı silme' : 'Kombin kartında arka planı sil') + '</span></div>';
   h += '<div class="row"><button class="btn" data-act="edit" data-id="' + id + '">Düzenle</button><button class="btn danger" data-act="remove" data-id="' + id + '">Dolaptan çıkar</button></div>';
   openSheet(h);
   DB.get('photos', id).then(function (full) { var el = $('#sheetPhoto'); if (full && el) { el.style.backgroundImage = 'url(' + full + ')'; el.style.backgroundSize = 'contain'; } });
@@ -604,6 +607,60 @@ function cropResult() {
   out.width = Math.round(sw * k); out.height = Math.round(sh * k);
   out.getContext('2d').drawImage(CR.img, sx, sy, sw, sh, 0, 0, out.width, out.height);
   return out.toDataURL('image/jpeg', 0.9);
+}
+
+/* ---------- kombin kartı ---------- */
+var CUT = {};
+function dropCut(id) { delete CUT[id]; return DB.del('cutouts', id).catch(function () {}); }
+function imgFor(it) {
+  if (CUT[it.id] && CUT[it.id].noCut === !!it.noCut) return Promise.resolve(CUT[it.id]);
+  function done(src, cut) { return window.AuraCut.loadImg(src).then(function (img) { CUT[it.id] = { img: img, cut: cut, noCut: !!it.noCut }; return CUT[it.id]; }); }
+  return DB.get('photos', it.id).then(function (full) {
+    var src = full || P[it.id];
+    if (!src) return null;
+    if (it.noCut) return done(src, false);
+    return DB.get('cutouts', it.id).then(function (c) {
+      if (c && c.src === src.length) return done(c.ok ? c.url : src, !!c.ok);
+      return window.AuraCut.cut(src).then(function (r) {
+        DB.set('cutouts', it.id, { src: src.length, ok: r.ok, url: r.ok ? r.url : null }).catch(function () {});
+        return done(r.url, r.ok);
+      });
+    });
+  });
+}
+function logSlots(lg) {
+  if (lg.slots) return resolveSlots(lg.slots);
+  var o = { ust: null, alt: null, elbise: null, katman: null, dis: null, ayak: null, canta: null };
+  lg.parts.map(getItem).filter(Boolean).forEach(function (it) {
+    var k = it.type === 'aksesuar' ? null : it.type;
+    if (k === 'katman' && !o.katman) o.katman = it; else if (k && !o[k]) o[k] = it;
+  });
+  return o;
+}
+function cardSheet(slots, info) {
+  if (!slots || !Object.keys(slots).some(function (k) { return slots[k]; })) { toast('Önce bir kombin olsun.'); return; }
+  openSheet('<h3>Kombin kartı</h3><div class="bubble">Kartı hazırlıyorum, parçaların arka planını siliyorum…</div>');
+  window.AuraCard.render(slots, info, imgFor, L.COLORS).then(function (url) {
+    UI.cardUrl = url; UI.cardName = 'aura-kombin-' + (info.date || todayStr()) + '.jpg';
+    if (!$('#sheet').classList.contains('on')) return;
+    $('#sheetIn').innerHTML = '<h3>Kombin kartı</h3><img src="' + url + '" alt="Kombin kartı" style="width:100%;border-radius:18px;border:1px solid var(--line)">' +
+      '<p class="sub small">Bir parçanın arka planı yanlış silindiyse Dolabım’da o parçaya dokun ve arka plan silmeyi kapat.</p>' +
+      '<div class="row"><button class="btn" data-act="card-share">Paylaş ya da kaydet</button><button class="btn alt" data-act="sheet-close">Kapat</button></div>';
+  }).catch(function () { $('#sheetIn').innerHTML = '<h3>Kombin kartı</h3><p>Kartı hazırlayamadım, bir daha dene.</p><button class="btn alt" data-act="sheet-close">Kapat</button>'; });
+}
+function cardInfo(date, mode, w, city) {
+  var bits = [fmtDate(date), mode && mode !== 'gunluk' ? L.MODES[mode] : '', city || '', w && w.known ? (w.tMorning != null ? w.tMorning + '° / ' + w.tAfternoon + '°' : w.temp + '°') : ''].filter(Boolean);
+  return { title: date === todayStr() ? 'Bugünün kombini' : 'Kombinim', sub: bits.join('  ·  '), date: date };
+}
+function shareCard() {
+  var url = UI.cardUrl, name = UI.cardName; if (!url) return;
+  if (isNative()) {
+    return capCall('Filesystem', 'writeFile', { path: name, data: url.split(',')[1], directory: 'CACHE' })
+      .then(function () { return capCall('Filesystem', 'getUri', { path: name, directory: 'CACHE' }); })
+      .then(function (u) { return capCall('Share', 'share', { title: 'Kombinim', url: u.uri, dialogTitle: 'Kartı paylaş ya da kaydet' }); })
+      .catch(function (err) { if (!/cancel/i.test(String(err && (err.message || err)))) toast('Paylaşılamadı, bir daha dene.'); });
+  }
+  var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
 }
 
 /* ---------- yedek ---------- */
@@ -690,7 +747,8 @@ function saveItem() {
     altTur: f.type === 'alt' ? (f.altTur || '') : '', desen: f.desen || 'duz', parlak: !!f.parlak, dekolte: !!f.dekolte, spor: !!f.spor,
     dressQ: f.type === 'elbise' ? f.dressQ : undefined, added: f.added || L.dayStr(new Date()) };
   var ops = [];
-  if (f.photoFull) { ops.push(DB.set('photos', id, f.photoFull)); ops.push(DB.set('thumbs', id, f.photoThumb)); P[id] = f.photoThumb; }
+  if (f.photoFull) { ops.push(DB.set('photos', id, f.photoFull)); ops.push(DB.set('thumbs', id, f.photoThumb)); P[id] = f.photoThumb; ops.push(dropCut(id)); }
+  if (f.id) it.noCut = !!getItem(f.id).noCut;
   var idx = S.items.map(function (i) { return i.id; }).indexOf(id);
   if (idx >= 0) S.items[idx] = it; else S.items.push(it);
   var wasOutfit = !!f.fromOutfit;
@@ -840,6 +898,11 @@ document.addEventListener('click', function (e) {
     case 'fam-pick': UI.form.family = d.fam; render(); break;
     case 'save-item': saveItem(); break;
     case 'dq': var dr = getItem(d.id); dr.dressQ = Object.assign({ kolsuz: false, ince: false, etekOlur: false }, dr.dressQ || {}); dr.dressQ[d.k] = !dr.dressQ[d.k]; save(); render(); break;
+    case 'card-today': var tpc = S.plans[todayStr()] || {}; cardSheet(UI.today.slots, cardInfo(todayStr(), UI.mode, curWeather(), tpc.city || S.settings.city)); break;
+    case 'card-plan': var pp = S.plans[UI.calDay] || {}; cardSheet(UI.plan.slots, cardInfo(UI.calDay, pp.mode, weatherFor(UI.calDay, pp), placeOf(pp).city)); break;
+    case 'card-log': var lg = S.logs.filter(function (l) { return l.id === d.id; })[0]; if (lg) cardSheet(logSlots(lg), cardInfo(lg.date, null, null, '')); break;
+    case 'card-share': shareCard(); break;
+    case 'nocut': var nc = getItem(d.id); nc.noCut = !nc.noCut; save(); itemSheet(d.id); toast(nc.noCut ? 'Bu parçanın arka planını silmeyeceğim.' : 'Arka planı silmeyi tekrar deneyeceğim.'); break;
     case 'log-del': S.logs = S.logs.filter(function (l) { return l.id !== d.id; }); UI.today.key = ''; save(); render(); break;
     case 'demo-load': S.items = S.items.concat(demoItems()); UI.today.key = ''; save(); render(); toast('Örnek dolap yüklendi. Dilediğin zaman silebilirsin.'); break;
     case 'demo-del': S.items = S.items.filter(function (i) { return !i.demo; }); UI.today.key = ''; save(); closeSheet(); render(); toast('Örnek parçaları sildim.'); break;
