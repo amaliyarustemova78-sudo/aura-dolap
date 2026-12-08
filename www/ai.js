@@ -80,42 +80,77 @@ function errorFor(status) {
   return 'net';
 }
 
-function call(key, prompt, dataUrl, models) {
-  models = models || MODELS;
-  var parts = [{ text: prompt }];
-  if (dataUrl) {
-    var m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
-    if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
+// İstek gönderme: uygulamada telefonun kendi bağlantısıyla (tarayıcı kısıtı yok), tarayıcıda fetch ile
+function post(url, key, bodyObj, timeout) {
+  var C = root.Capacitor, native = C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.CapacitorHttp;
+  if (native) {
+    return C.Plugins.CapacitorHttp.request({ url: url, method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      data: bodyObj, connectTimeout: 15000, readTimeout: timeout }).then(function (r) {
+      return { status: r.status, text: typeof r.data === 'string' ? r.data : JSON.stringify(r.data) };
+    });
   }
-  var body = JSON.stringify({ contents: [{ parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } });
-  var i = 0, lastErr = 'net';
+  var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  var timer = ctl ? setTimeout(function () { ctl.abort(); }, timeout) : null;
+  return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(bodyObj), signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { return r.text().then(function (t) { if (timer) clearTimeout(timer); return { status: r.status, text: t }; }); },
+      function (e) { if (timer) clearTimeout(timer); throw e; });
+}
+
+var last = { code: null, detail: '', at: 0 };
+function note(code, detail) { last = { code: code, detail: String(detail || '').slice(0, 300), at: Date.now() }; }
+
+function classify(status, txt) {
+  if (status === 401 || status === 403) return /billing|PERMISSION_DENIED.*billing/i.test(txt) ? 'paid' : 'key';
+  if (status === 400) return /API key|API_KEY/i.test(txt) ? 'key' : 'model';
+  if (status === 429) return /limit: 0|free_tier|FreeTier/i.test(txt) ? 'paid' : 'limit';
+  if (status === 404) return 'model';
+  return 'net';
+}
+
+// models sırayla denenir; parse(j) boş dönerse sıradakine geçilir
+function request(key, bodyObj, models, parse, timeout) {
+  var i = 0, lastErr = 'net', sawPaid = false;
   function next() {
-    if (i >= models.length) return Promise.reject({ code: lastErr });
+    if (i >= models.length) { note(sawPaid ? 'paid' : lastErr); return Promise.reject({ code: sawPaid ? 'paid' : lastErr }); }
     var model = models[i++];
-    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, TIMEOUT) : null;
-    return fetch(BASE + model + ':generateContent', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: body, signal: ctl ? ctl.signal : undefined
-    }).then(function (r) {
-      if (timer) clearTimeout(timer);
-      return r.text().then(function (txt) {
-        if (!r.ok) {
-          var code = errorFor(r.status);
-          // 400 bazen modelin bu isteği desteklememesinden olur; anahtar hatasını mesajdan ayır
-          if (r.status === 400 && !/API key|API_KEY/i.test(txt)) code = 'model';
-          lastErr = code === 'model' ? lastErr : code;
-          if (code === 'key') throw { code: 'key' };
-          return next();
-        }
-        var j = JSON.parse(txt);
-        var c = j.candidates && j.candidates[0];
-        var out = c && c.content && c.content.parts ? c.content.parts.map(function (p) { return p.text || ''; }).join('') : '';
-        if (!out) { lastErr = 'empty'; return next(); }
-        return out;
-      });
-    }, function () { if (timer) clearTimeout(timer); lastErr = 'net'; return next(); });
+    return post(BASE + model + ':generateContent', key, bodyObj, timeout || TIMEOUT).then(function (r) {
+      if (r.status < 200 || r.status >= 300) {
+        var code = classify(r.status, r.text);
+        note(code, model + ' ' + r.status + ' ' + r.text);
+        if (code === 'key') throw { code: 'key' };
+        if (code === 'paid') sawPaid = true; else if (code !== 'model') lastErr = code;
+        return next();
+      }
+      var out = parse(JSON.parse(r.text));
+      if (!out) { lastErr = 'empty'; return next(); }
+      note('ok', model);
+      return out;
+    }, function (e) { if (e && e.code === 'key') throw e; lastErr = 'net'; note('net', model + ' ' + (e && e.message || e)); return next(); });
   }
   return next();
+}
+
+function call(key, prompt, dataUrl, models) {
+  var parts = [{ text: prompt }];
+  if (dataUrl) { var m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl); if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } }); }
+  return request(key, { contents: [{ parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } }, models || MODELS, function (j) {
+    var c = j.candidates && j.candidates[0];
+    return c && c.content && c.content.parts ? c.content.parts.map(function (p) { return p.text || ''; }).join('') : '';
+  });
+}
+
+// Ücretli: fotoğraftaki parçayı beyaz zeminli temiz ürün fotoğrafına çevirir
+var IMAGE_MODELS = ['gemini-2.5-flash-image', 'gemini-3.1-flash-image'];
+function productPhoto(key, dataUrl, name) {
+  var m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
+  var prompt = 'Bu fotoğraftaki "' + name + '" parçasını, düz beyaz (#FFFFFF) zemin üzerinde, önden, yumuşak stüdyo ışığında çekilmiş bir e-ticaret ürün fotoğrafı olarak yeniden oluştur. ' +
+    'Parçanın rengi, deseni, kumaş dokusu, kesimi, düğmeleri ve detayları birebir aynı kalsın; hiçbir şey ekleme ya da değiştirme. İnsan, manken, askı, el, yazı ve başka eşya olmasın. ' +
+    'Parça kadrajı ortalasın ve kenarlarda boşluk kalsın. Kare görsel üret.';
+  return request(key, { contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: m[1], data: m[2] } }] }], generationConfig: { responseModalities: ['IMAGE'] } }, IMAGE_MODELS, function (j) {
+    var c = j.candidates && j.candidates[0], ps = c && c.content && c.content.parts || [];
+    for (var k = 0; k < ps.length; k++) { var d = ps[k].inline_data || ps[k].inlineData; if (d && d.data) return 'data:' + (d.mime_type || d.mimeType || 'image/png') + ';base64,' + d.data; }
+    return '';
+  }, 90000);
 }
 
 function message(code) {
@@ -125,7 +160,8 @@ function message(code) {
     net: 'Yapay zekaya ulaşamadım. İnternet bağlantını kontrol et.',
     parse: 'Yapay zekanın cevabını anlayamadım, bir kez daha dene.',
     empty: 'Yapay zeka bu fotoğrafa cevap vermedi, başka bir fotoğraf dene.',
-    model: 'Yapay zeka modeline ulaşamadım, biraz sonra tekrar dene.'
+    model: 'Yapay zeka modeline ulaşamadım, biraz sonra tekrar dene.',
+    paid: 'Bu özellik Google’da ücretli. AI Studio’da faturalandırmayı açmadan çalışmıyor.'
   }[code] || 'Yapay zeka şu an çalışmadı, biraz sonra tekrar dene.';
 }
 
@@ -168,7 +204,7 @@ var api = {
     });
   },
   test: function (key) { return call(key, 'Sadece {"ok":true} döndür.', null).then(parseJSON); },
-  message: message, clean: clean, parseJSON: parseJSON, MODELS: MODELS
+  message: message, clean: clean, productPhoto: productPhoto, status: function () { return last; }, parseJSON: parseJSON, MODELS: MODELS
 };
 root.AuraAI = api;
 })(typeof window !== 'undefined' ? window : this);

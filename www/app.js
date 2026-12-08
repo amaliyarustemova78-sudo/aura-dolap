@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 var L = window.AuraLogic;
-var VERSION = '0.7.0';
+var VERSION = '0.8.0';
 var AI = window.AuraAI;
 var STATE_LABEL = { temiz: 'Temiz', kirli: 'Çamaşırda', utu: 'Ütü bekliyor' };
 
@@ -69,7 +69,7 @@ function resize(src, max, q, png) {
   });
 }
 function thumbStyle(it) {
-  var c = !it.noCut && it.cut && P[it.id + '#cut'];
+  var c = S.settings.showCut && !it.noCut && it.cut && P[it.id + '#cut'];
   if (c) return 'background-image:url(' + c + ');background-size:contain;background-repeat:no-repeat;background-position:center;background-color:transparent';
   if (P[it.id]) return 'background-image:url(' + P[it.id] + ')';
   return 'background:' + (L.COLORS[it.color] || '#ccc');
@@ -158,10 +158,10 @@ function resolveSlots(ids) {
 function slotIds(sl) { var o = {}; Object.keys(sl).forEach(function (k) { if (sl[k]) o[k] = sl[k].id; }); return o; }
 function ensureToday() {
   var w = curWeather();
-  var key = [UI.must, JSON.stringify(S.plans[todayStr()] || null), S.items.length, S.items.map(function (i) { return i.id + i.state + (i.boy || '') + (i.spor ? 1 : 0); }).join(','), S.logs.length, w.temp, JSON.stringify(S.families), UI.mode, S.dislikes.length, S.removed.length].join('#');
+  var key = [UI.must, JSON.stringify(S.plans[todayStr()] || null), S.items.length, S.items.map(function (i) { return i.id + i.state + i.type + i.color + (i.boy || '') + (i.spor ? 1 : 0) + (i.pending ? 'p' : ''); }).join(','), S.logs.length, w.temp, JSON.stringify(S.families), UI.mode, S.dislikes.length, S.removed.length].join('#');
   if (UI.today.key === key) return;
   UI.today.key = key; UI.today.idx = 0;
-  UI.today.ranked = L.missingHint(S.items) ? [] : L.suggest(ctx());
+  UI.today.ranked = L.missingHint(readyItems()) ? [] : L.suggest(ctx());
   var tp = S.plans[todayStr()], ps = tp && resolveSlots(tp.slots);
   if (ps && !UI.must) UI.today.ranked.unshift({ slots: ps, flags: { planned: true, warns: [] }, key: L.baseKeyIds(tp.slots) });
   resetSlots();
@@ -214,8 +214,9 @@ function slotRow(slot, it) {
 function viewToday() {
   if (!S.items.length) return emptyCloset();
   ensureToday();
-  var hint = L.missingHint(S.items);
-  if (hint) return '<div class="bubble">' + hint + '</div><div class="row"><button class="btn" data-act="goto" data-tab="add">Parça ekle</button></div>';
+  var hint = L.missingHint(readyItems()), nPend = S.items.filter(function (i) { return i.pending || i.review; }).length;
+  if (hint) return '<div class="bubble">' + hint + (nPend ? ' Dolabında ' + nPend + ' parça henüz kontrol edilmedi; türlerini seçersen hemen kombin çıkarırım.' : '') + '</div><div class="row">' +
+    (nPend ? '<button class="btn" data-act="goto" data-tab="tag">Hızlı kontrol et (' + nPend + ')</button>' : '') + '<button class="btn' + (nPend ? ' alt' : '') + '" data-act="goto" data-tab="add">Parça ekle</button></div>';
   var o = curOutfit(), w = curWeather(), h = '<button class="btn alt" style="width:100%;margin-top:8px" data-act="goto" data-tab="chat">Bana sor: “Yarın ne giyeyim?”</button>' + modeRow();
   if (UI.must) h += '<div class="row"><button class="btn alt sm" data-act="must-off">Normal önerilere dön</button></div>';
   var todayLog = S.logs.filter(function (l) { return l.date === L.dayStr(new Date()); })[0];
@@ -255,7 +256,8 @@ function tile(it) {
   if (it.state !== 'temiz') tags += '<span class="tag bad">' + STATE_LABEL[it.state] + '</span>';
   if (it.pending) tags += '<span class="tag">İnceleniyor</span>'; else if (it.review) tags += '<span class="tag">Kontrol et</span>';
   if (it.season === 'yaz') tags += '<span class="tag">Yazlık</span>'; else if (it.season === 'kis') tags += '<span class="tag">Kışlık</span>';
-  return '<button class="tile" data-act="item" data-id="' + it.id + '"><div class="ph" style="' + thumbStyle(it) + '"></div><div class="cap"><b>' + esc(it.name) + '</b><small>' + L.TYPE_SHORT[it.type] + ' · ' + esc(it.color) + '</small><div>' + tags + '</div></div></button>';
+  var selOn = UI.sel && UI.sel.indexOf(it.id) >= 0;
+  return '<button class="tile' + (selOn ? ' hl' : '') + '" data-act="' + (UI.sel ? 'sel-toggle' : 'item') + '" data-id="' + it.id + '"' + (selOn ? ' style="outline:4px solid var(--accent);outline-offset:2px"' : '') + '><div class="ph" style="' + thumbStyle(it) + '"></div><div class="cap"><b>' + esc(it.name) + '</b><small>' + L.TYPE_SHORT[it.type] + ' · ' + esc(it.color) + '</small><div>' + tags + '</div></div></button>';
 }
 function forgotten() {
   var u = L.usage(S.logs), t = todayStr();
@@ -269,6 +271,9 @@ function forgotten() {
 function viewCloset() {
   if (!S.items.length) return emptyCloset();
   var h = '<h2>Dolabım</h2><p class="sub">' + S.items.length + ' parça. Takımlar birbirine bağlı değil, her parça kendi başına kombine girer.</p>';
+  if (S.items.some(function (i) { return i.demo; })) h += '<div class="bubble warnbox">Siyah takım, Bordo takım gibi parçalar <b>örnek</b>; senin dolabın değil. Kendi parçalarını ekledikçe bunları sil.<div class="row" style="margin-bottom:0"><button class="btn sm" data-act="demo-del">Örnek parçaları sil</button></div></div>';
+  h += '<div class="row" style="margin-top:0">' + (UI.sel ? '<span class="small">' + UI.sel.length + ' parça seçildi</span><button class="btn sm" data-act="sel-team"' + (UI.sel.length ? '' : ' disabled') + '>Takım yap</button><button class="btn alt sm" data-act="sel-free"' + (UI.sel.length ? '' : ' disabled') + '>Takımdan çıkar</button><button class="btn alt sm" data-act="sel-off">Bitti</button>'
+    : '<button class="btn alt sm" data-act="sel-on">Parça seç: takım yap</button>') + '</div>';
   var nK = S.items.filter(function (i) { return i.state === 'kirli'; }).length, nU = S.items.filter(function (i) { return i.state === 'utu'; }).length;
   if (nK || nU) {
     h += '<div class="bubble"><b>' + [nK ? 'Çamaşırda ' + nK + ' parça' : '', nU ? 'Ütü bekleyen ' + nU + ' parça' : ''].filter(Boolean).join(', ') + '</b> var. Bunlar temizlenene kadar önermiyorum.' +
@@ -292,7 +297,7 @@ function viewCloset() {
       return (i.family || 'Takımsız') === f && (!UI.type || (UI.type === '__bakim' ? i.state !== 'temiz' : UI.type === '__review' ? i.review : i.type === UI.type)) && (!q || (i.name + ' ' + i.color).toLocaleLowerCase('tr').indexOf(q) >= 0);
     });
     if (!list.length) return; any = true;
-    h += '<section class="fam"><header><h3>' + esc(f) + ' <span class="sub small">' + list.length + ' parça</span></h3>';
+    h += '<section class="fam"><header><h3>' + esc(f) + ' <span class="sub small">' + list.length + ' parça</span>' + (f !== 'Takımsız' ? ' <button class="btn alt sm" data-act="fam-rename" data-fam="' + esc(f) + '">Adını değiştir</button>' : '') + '</h3>';
     if (f !== 'Takımsız') {
       var lk = !!(S.families[f] && S.families[f].lock);
       h += '<div class="switch"><button type="button" data-act="lock" data-fam="' + esc(f) + '" aria-pressed="' + lk + '" aria-label="Birlikte öner"></button><span>' + (lk ? 'Bu takımı hep birlikte öner' : 'Parçaları ayrı ayrı kullan') + '</span></div>';
@@ -350,7 +355,9 @@ function viewForm() {
     return '<button type="button" class="sw" data-act="color" data-c="' + c + '" aria-label="' + c + '" aria-pressed="' + (f.color === c) + '" style="background:' + L.COLORS[c] + '"></button>'; }).join('') + '</div><p class="sub small">Seçilen renk: ' + esc(f.color) + '</p>';
   h += '<label class="l" for="f-season">Hangi mevsim?</label><select id="f-season" data-f="season">' + Object.keys(L.SEASONS).map(function (s) { return '<option value="' + s + '"' + (f.season === s ? ' selected' : '') + '>' + L.SEASONS[s] + '</option>'; }).join('') + '</select>';
   h += '<label class="l" for="f-family">Hangi takımdan?</label><input type="text" id="f-family" data-f="family" value="' + esc(f.family) + '" placeholder="Örn. Siyah takım">';
-  h += '<div class="chips">' + famNames().map(function (n) { return '<button type="button" class="chip" data-act="fam-pick" data-fam="' + esc(n) + '" aria-pressed="' + (f.family === n) + '">' + esc(n) + '</button>'; }).join('') + '</div>';
+  var fams = famNames().filter(function (n) { return n !== 'Takımsız'; });
+  h += '<p class="small sub" style="margin:4px 0">İstediğin adı yazabilirsin (örn. Spor takım, Kot takım). Takım parçaları yine ayrı ayrı kombinlenir.</p><div class="chips"><button type="button" class="chip" data-act="fam-pick" data-fam="Takımsız" aria-pressed="' + (f.family === 'Takımsız') + '">Takımı yok</button>' +
+    fams.map(function (n) { return '<button type="button" class="chip" data-act="fam-pick" data-fam="' + esc(n) + '" aria-pressed="' + (f.family === n) + '">' + esc(n) + '</button>'; }).join('') + '</div>';
   if (['ust', 'katman', 'alt', 'elbise', 'dis'].indexOf(f.type) >= 0) h += chipGroup('Kumaşı', 'kalinlik', [['ince', 'İnce'], ['kalin', 'Kalın'], ['', 'Bilmiyorum']], f.kalinlik);
   if (f.type === 'alt') h += chipGroup('Ne tür alt?', 'altTur', [['etek', 'Etek'], ['pantolon', 'Pantolon'], ['sort', 'Şort']], f.altTur);
   if ((f.type === 'alt' && f.altTur !== 'pantolon') || f.type === 'elbise') h += chipGroup('Boyu', 'boy', [['mini', 'Mini'], ['midi', 'Midi'], ['uzun', 'Uzun']], f.boy);
@@ -473,7 +480,7 @@ function viewCal() {
 function ensurePlan() {
   var date = UI.calDay, p = S.plans[date] || {}, c = ctxFor(date);
   var key = [date, JSON.stringify(p), c.weather.temp, S.items.length, S.items.map(function (i) { return i.state; }).join('')].join('#');
-  if (!UI.plan || UI.plan.key !== key) UI.plan = { key: key, idx: 0, ranked: L.missingHint(S.items) ? [] : L.suggest(c), slots: null };
+  if (!UI.plan || UI.plan.key !== key) UI.plan = { key: key, idx: 0, ranked: L.missingHint(readyItems()) ? [] : L.suggest(c), slots: null };
   if (!UI.plan.slots) {
     var ps = resolveSlots(p.slots);
     if (ps && UI.plan.idx === 0) { UI.plan.slots = ps; UI.plan.saved = true; UI.plan.flags = { warns: [] }; }
@@ -497,7 +504,7 @@ function viewCalDay() {
   var s = UI.plan.slots;
   h += '<h3 style="margin-top:20px">' + (UI.plan.saved ? 'Planladığın kombin' : 'Önerim') + '</h3>';
   if (!s) {
-    h += '<div class="bubble warnbox">' + (L.missingHint(S.items) || 'Bu gün için uygun kombin çıkaramadım. Başka bir mod seç ya da dolabına parça ekle.') + '</div>';
+    h += '<div class="bubble warnbox">' + (L.missingHint(readyItems()) || 'Bu gün için uygun kombin çıkaramadım. Başka bir mod seç ya da dolabına parça ekle.') + '</div>';
   } else {
     L.SLOT_ORDER.forEach(function (sl) { var it = s[sl]; if (it) h += slotRow(sl, it).replace('data-act="swap"', 'data-act="swap-plan"'); });
     var notes = [];
@@ -514,6 +521,50 @@ function viewCalDay() {
   }
   if (S.plans[date]) h += '<button class="btn alt sm" data-act="plan-clear-all">Bu günü tamamen temizle</button>';
   return h;
+}
+
+/* ---------- hızlı kontrol ---------- */
+UI.tagItem = function () { var skip = UI.tagSkip || []; return S.items.filter(function (i) { return (i.review || i.pending) && skip.indexOf(i.id) < 0; })[0] || null; };
+function viewTag() {
+  var it = UI.tagItem(), left = S.items.filter(function (i) { return i.review || i.pending; }).length;
+  var h = '<div class="row" style="margin-top:0"><button class="btn alt sm" data-act="goto" data-tab="closet">Dolabım’a dön</button></div><h2>Hızlı kontrol</h2>';
+  if (!it) { UI.tagSkip = []; return h + '<div class="bubble">Kontrol edilecek parça kalmadı. Bugün sekmesinde kombinlerin hazır.</div><button class="btn" data-act="goto" data-tab="today">Bugün’e git</button>'; }
+  h += '<p class="sub">' + left + ' parça kaldı. Doğru olanlara dokun, “Doğru, sıradaki” de.</p>';
+  h += '<div class="photo has" style="min-height:300px;background-image:url(' + (P[it.id] || '') + ');background-size:contain"></div>';
+  h += '<p><b>' + esc(it.name) + '</b>' + (it.pending ? ' <span class="tag">yapay zeka henüz bakmadı</span>' : '') + '</p>';
+  h += '<div class="chips">' + Object.keys(L.TYPE_SHORT).map(function (t) { return '<button class="chip" data-act="tag-type" data-v="' + t + '" aria-pressed="' + (it.type === t) + '">' + L.TYPE_SHORT[t] + '</button>'; }).join('') + '</div>';
+  h += '<div class="swatches" style="margin:8px 0">' + Object.keys(L.COLORS).map(function (c) { return '<button type="button" class="sw" data-act="tag-color" data-v="' + c + '" aria-label="' + c + '" aria-pressed="' + (it.color === c) + '" style="background:' + L.COLORS[c] + '"></button>'; }).join('') + '</div><p class="small sub">Renk: ' + esc(it.color) + '</p>';
+  if (it.type === 'alt') h += '<div class="chips">' + [['etek', 'Etek'], ['pantolon', 'Pantolon'], ['sort', 'Şort']].map(function (o) { return '<button class="chip" data-act="tag-set" data-k="altTur" data-v="' + o[0] + '" aria-pressed="' + (it.altTur === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>';
+  if ((it.type === 'alt' && it.altTur !== 'pantolon') || it.type === 'elbise') h += '<div class="chips">' + [['mini', 'Mini'], ['midi', 'Midi'], ['uzun', 'Uzun']].map(function (o) { return '<button class="chip" data-act="tag-set" data-k="boy" data-v="' + o[0] + '" aria-pressed="' + (it.boy === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>';
+  if (['ust', 'katman', 'alt', 'elbise', 'dis'].indexOf(it.type) >= 0) h += '<div class="chips">' + [['ince', 'İnce kumaş'], ['kalin', 'Kalın kumaş']].map(function (o) { return '<button class="chip" data-act="tag-set" data-k="kalinlik" data-v="' + o[0] + '" aria-pressed="' + (it.kalinlik === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div>';
+  h += '<div class="row"><button class="btn" data-act="tag-ok">Doğru, sıradaki</button><button class="btn alt" data-act="tag-skip">Sonra</button><button class="btn danger sm" data-act="tag-del">Bu parçayı sil</button></div>';
+  return h;
+}
+
+/* ---------- temiz ürün fotoğrafı (ücretli) ---------- */
+function makeStudio(id) {
+  var it = getItem(id); if (!it) return;
+  toast('Temiz fotoğrafı hazırlıyorum, bir dakika sürebilir.');
+  DB.get('photos', id).then(function (full) {
+    var src = full || P[id];
+    return DB.get('photos', id + '#orig').then(function (orig) {
+      var base = orig || src;
+      return (orig ? Promise.resolve() : DB.set('photos', id + '#orig', src)).then(function () { return resize(base, 1000, 0.9); });
+    });
+  }).then(function (small) { return AI.productPhoto(S.settings.aiKey, small, it.name); })
+    .then(function (url) { return resize(url, 1000, 0.92).then(function (full) { return resize(full, 360, 0.85).then(function (th) {
+      it.studio = true; it.cut = false; P[id] = th; delete P[id + '#cut']; delete CUT[id];
+      return Promise.all([DB.set('photos', id, full), DB.set('thumbs', id, th), DB.del('cutouts', id)]);
+    }); }); })
+    .then(function () { save(); render(); toast('Temiz ürün fotoğrafı hazır.'); })
+    .catch(function (err) { toast(AI.message(err && err.code)); });
+}
+function undoStudio(id) {
+  var it = getItem(id);
+  DB.get('photos', id + '#orig').then(function (orig) {
+    if (!orig) return;
+    return resize(orig, 360, 0.8).then(function (th) { it.studio = false; P[id] = th; delete CUT[id]; return Promise.all([DB.set('photos', id, orig), DB.set('thumbs', id, th), DB.del('cutouts', id)]); });
+  }).then(function () { save(); closeSheet(); render(); toast('Eski fotoğrafa döndüm.'); });
 }
 
 /* ---------- sohbet ---------- */
@@ -595,7 +646,7 @@ function viewSummary() {
 
 function render() {
   var v = $('#view'), tab = UI.tab;
-  var fn = { chat: viewChat, today: viewToday, cal: viewCal, closet: viewCloset, add: viewAdd, winter: viewWinter, diary: viewDiary }[tab];
+  var fn = { tag: viewTag, chat: viewChat, today: viewToday, cal: viewCal, closet: viewCloset, add: viewAdd, winter: viewWinter, diary: viewDiary }[tab];
   var scroll = window.scrollY;
   v.innerHTML = fn();
   document.querySelectorAll('nav button').forEach(function (b) { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); });
@@ -642,6 +693,7 @@ function itemSheet(id) {
   h += '<p class="sub small">' + (u ? u.count + ' kez giydin, son giyiş: ' + fmtDate(u.last) : 'Henüz giyildi olarak kaydedilmedi.') + '</p>';
   h += '<div class="chips">' + [['temiz', 'Temiz'], ['kirli', 'Çamaşıra attım'], ['utu', 'Ütü bekliyor']].map(function (p) { return '<button class="chip" data-act="state" data-id="' + id + '" data-s="' + p[0] + '" aria-pressed="' + (it.state === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>';
   if (P[id]) h += '<div class="switch" style="margin:8px 0"><button type="button" data-act="nocut" data-id="' + id + '" aria-pressed="' + !it.noCut + '" aria-label="Kombin kartında arka planı sil"></button><span>' + (it.noCut ? 'Kombin kartında arka planı silme' : 'Kombin kartında arka planı sil') + '</span></div>';
+  if (P[id] && aiOn()) h += '<div class="row"><button class="btn alt sm" data-act="studio" data-id="' + id + '">' + (it.studio ? 'Temiz fotoğrafı yeniden yap' : 'Temiz ürün fotoğrafı yap (ücretli)') + '</button>' + (it.studio ? '<button class="btn alt sm" data-act="studio-undo" data-id="' + id + '">Eski fotoğrafa dön</button>' : '') + '</div>';
   if (it.pending) h += '<p class="small sub">Bu parçayı henüz tanıyorum. Bitince bilgileri kendiliğinden dolacak.</p>';
   else if (it.review) h += '<div class="bubble">Bilgileri doğru mu? <div class="row" style="margin-bottom:0"><button class="btn sm" data-act="review-ok" data-id="' + id + '">Doğru</button><button class="btn alt sm" data-act="edit" data-id="' + id + '">Düzelt</button></div></div>';
   h += '<div class="row"><button class="btn" data-act="edit" data-id="' + id + '">Düzenle</button><button class="btn danger" data-act="remove" data-id="' + id + '">Dolaptan çıkar</button></div>';
@@ -669,7 +721,12 @@ function settingsSheet() {
   h += '<label class="l">Tema</label><div class="chips">' + [['', 'Cihaza göre'], ['light', 'Açık'], ['dark', 'Koyu']].map(function (t) { return '<button class="chip" data-act="theme" data-t="' + t[0] + '" aria-pressed="' + (s.theme === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>';
   h += '<label class="l" for="s-key">Yapay zeka anahtarı (Google AI Studio)</label><p class="sub small">Fotoğraftan parça tanımak için. Anahtar yalnızca bu tablette saklanır.</p>' +
     '<div class="row" style="margin:0"><input type="password" id="s-key" value="' + esc(s.aiKey || '') + '" placeholder="AIza… ya da AQ.…" style="flex:1" autocomplete="off"><button class="btn alt sm" data-act="ai-test">Dene</button></div><div id="aiRes"></div>';
-  h += '<label class="l">Arka planlar</label><div class="row" style="margin-top:0"><button class="btn alt sm" data-act="cut-all">Tüm parçaların arka planını sil</button></div>';
+  h += '<label class="l">Arka plan silme (deneysel)</label><p class="sub small">Tabletin kendi modeli açık renk kıyafetlerde başarısız olabiliyor. En temiz sonuç için parçaya dokunup “Temiz ürün fotoğrafı yap” seçeneğini kullan.</p>' +
+    '<label class="check"><input type="checkbox" id="s-autocut"' + (s.autoCut ? ' checked' : '') + '><span>Yeni parçaların arka planını otomatik silmeyi dene</span></label>' +
+    '<label class="check"><input type="checkbox" id="s-showcut"' + (s.showCut ? ' checked' : '') + '><span>Dolabım’da arka plansız halini göster</span></label>' +
+    '<div class="row" style="margin-top:0"><button class="btn alt sm" data-act="cut-all">Tüm parçalarda dene</button></div>';
+  var st = AI && AI.status && AI.status();
+  if (st && st.code && st.code !== 'ok') h += '<p class="small sub">Yapay zekanın son hatası: ' + esc(AI.message(st.code)) + '</p>';
   h += '<label class="l">Yedek</label><p class="sub small">Uygulamayı silersen dolabın da silinir. Düzenli yedek al.</p><div class="row" style="margin-top:0"><button class="btn alt sm" data-act="backup">Yedek al</button><button class="btn alt sm" data-act="restore">Yedekten yükle</button></div>';
   var rem = S.removed.filter(function (r) { return r.item; });
   if (rem.length) h += '<div class="row"><button class="btn alt sm" data-act="removed-list">Çıkardığım parçalar (' + rem.length + ')</button></div>';
@@ -793,7 +850,7 @@ function makeTrip() {
       if (w.known) { known++; temps.push(w.tMorning, w.tAfternoon); if (w.rain) rain = true; }
       var c = { items: S.items, logs: S.logs, families: S.families, today: date, weather: w, repeatDays: S.settings.repeatDays, seed: date + f.city.name,
         mode: f.mode, learned: L.learn(S.logs, S.dislikes, S.removed), extraRecent: recent.concat(planRecent(date)), allowDirty: L.daysBetween(todayStr(), date) >= 2, preferIds: prefer };
-      var r = L.missingHint(S.items) ? [] : L.suggest(c), o = r[0];
+      var r = L.missingHint(readyItems()) ? [] : L.suggest(c), o = r[0];
       var ids = o ? slotIds(o.slots) : null;
       plan.push({ date: date, slots: ids });
       if (ids) {
@@ -826,8 +883,15 @@ function queueCount() {
   var q = S.queue || [];
   return { tag: q.filter(function (t) { return t.t === 'tag' || t.t === 'outfit'; }).length, cut: q.filter(function (t) { return t.t === 'cut'; }).length };
 }
+// Tanıma sırası kalmamış ama hâlâ "inceleniyor" görünen parçaları kullanılabilir yap
+function fixStuck() {
+  var tagIds = {}; (S.queue || []).forEach(function (t) { if (t.t === 'tag') tagIds[t.id] = 1; });
+  S.items.forEach(function (i) { if (i.pending && !tagIds[i.id]) { i.pending = false; i.review = true; if (i.name === 'İnceleniyor…') i.name = 'Yeni parça'; } });
+  UI.today.key = '';
+}
 function queueText() {
-  var c = queueCount(); if (!c.tag && !c.cut) return '';
+  var c = queueCount();
+  if (!c.tag && !c.cut) return UI.aiErr ? UI.aiErr + ' Parçaları “Hızlı kontrol” ile kendin seçebilirsin.' : '';
   var bits = [];
   if (c.tag) bits.push(c.tag + ' fotoğrafı tanıyorum');
   if (c.cut) bits.push(c.cut + ' parçanın arka planını siliyorum');
@@ -850,7 +914,7 @@ function nextTask() {
   // önce tanıma (hızlı), sonra arka plan silme (yavaş)
   var tag = q.filter(function (t) { return (t.t === 'tag' || t.t === 'outfit') && (!t.after || t.after <= now); })[0];
   if (tag && aiOn()) return tag;
-  if (tag && !aiOn()) { S.queue = q.filter(function (t) { return t.t !== 'tag' && t.t !== 'outfit'; }); return nextTask(); }
+  if (tag && !aiOn()) { S.queue = q.filter(function (t) { return t.t !== 'tag' && t.t !== 'outfit'; }); fixStuck(); return nextTask(); }
   return q.filter(function (t) { return t.t === 'cut' && (!t.after || t.after <= now); })[0] || null;
 }
 function doneTask(t) { S.queue = (S.queue || []).filter(function (x) { return x !== t; }); }
@@ -869,9 +933,12 @@ function pump() {
     var run = t.t === 'tag' ? runTag(t) : t.t === 'outfit' ? runOutfitTask(t) : runCut(t);
     run.then(function () { doneTask(t); }, function (err) {
       var code = err && err.code;
-      if (code === 'limit' || code === 'net' || code === 'model') { t.after = Date.now() + (code === 'limit' ? 65000 : 30000); t.tries = (t.tries || 0) + 1; if (t.tries > 30) doneTask(t); }
-      else if (code === 'key') { S.queue = (S.queue || []).filter(function (x) { return x.t !== 'tag' && x.t !== 'outfit'; }); toast(AI.message('key')); }
-      else doneTask(t);
+      var isAI = t.t === 'tag' || t.t === 'outfit';
+      t.tries = (t.tries || 0) + 1;
+      if (isAI && (code === 'limit' && t.tries <= 20 || (code === 'net' || code === 'model') && t.tries <= 2)) { t.after = Date.now() + (code === 'limit' ? 65000 : 20000); }
+      else if (code === 'key' || code === 'paid') { S.queue = (S.queue || []).filter(function (x) { return x.t !== 'tag' && x.t !== 'outfit'; }); UI.aiErr = AI.message(code); }
+      else { doneTask(t); if (isAI) UI.aiErr = AI.message(code); }
+      fixStuck();
     }).then(function () { Q.busy = false; save(); softRender(); pump(); });
   }, gap);
 }
@@ -885,7 +952,7 @@ function runTag(t) {
         var cur = getItem(t.id); if (!cur) return;
         ['type', 'color', 'season', 'kalinlik', 'boy', 'altTur', 'desen', 'parlak', 'dekolte', 'spor', 'bot', 'topuk', 'aksTur', 'metal'].forEach(function (k) { if (r[k] !== undefined) cur[k] = r[k]; });
         if (cur.type === 'elbise') cur.dressQ = { kolsuz: false, ince: r.kalinlik === 'ince', etekOlur: false };
-        cur.name = r.name; cur.pending = false; cur.review = true; UI.today.key = '';
+        cur.name = r.name; cur.pending = false; cur.review = true; UI.today.key = ''; UI.aiErr = null;
       });
     });
   });
@@ -904,7 +971,7 @@ function runOutfitTask(t) {
               S.items.push({ id: id, name: x.name, type: x.type, color: x.color, season: x.season, family: 'Takımsız', state: 'temiz', bot: !!x.bot, topuk: !!x.topuk,
                 kalinlik: x.kalinlik, boy: x.boy, altTur: x.altTur, aksTur: x.aksTur || '', metal: x.metal || '', desen: x.desen, parlak: x.parlak, dekolte: x.dekolte, spor: x.spor,
                 dressQ: x.type === 'elbise' ? { kolsuz: false, ince: x.kalinlik === 'ince', etekOlur: false } : undefined, added: L.dayStr(new Date()), review: true, fromOutfit: true });
-              P[id] = th; enqueue({ t: 'cut', id: id });
+              P[id] = th; if (S.settings.autoCut) enqueue({ t: 'cut', id: id });
               return Promise.all([DB.set('photos', id, full), DB.set('thumbs', id, th)]);
             });
           });
@@ -941,7 +1008,7 @@ function quickAdd(files) {
             desen: 'duz', added: L.dayStr(new Date()), pending: aiOn(), review: true });
           P[id] = th;
           if (aiOn()) enqueue({ t: 'tag', id: id });
-          enqueue({ t: 'cut', id: id });
+          if (S.settings.autoCut) enqueue({ t: 'cut', id: id });
           n++;
           return Promise.all([DB.set('photos', id, full), DB.set('thumbs', id, th)]);
         });
@@ -950,7 +1017,7 @@ function quickAdd(files) {
   });
   return seq.then(save).then(function () {
     UI.today.key = ''; render(); pump();
-    toast(n + ' parça eklendi. ' + (aiOn() ? 'Arka planda tanıyıp' : 'Arka planda') + ' arka planlarını siliyorum.');
+    toast(n + ' parça eklendi. ' + (aiOn() ? 'Arka planda tanıyorum, sen devam et.' : 'Türlerini “Hızlı kontrol”den seçebilirsin.'));
   });
 }
 function quickOutfits(files) {
@@ -971,6 +1038,9 @@ function quickOutfits(files) {
 /* ---------- kombin kartı ---------- */
 var CUT = {};
 function dropCut(id) { delete CUT[id]; return DB.del('cutouts', id).catch(function () {}); }
+function imgPlain(it) {
+  return DB.get('photos', it.id).then(function (full) { var src = full || P[it.id]; return src ? window.AuraCut.loadImg(src).then(function (img) { return { img: img, cut: false, studio: !!it.studio }; }) : null; });
+}
 function imgFor(it) {
   if (CUT[it.id] && CUT[it.id].noCut === !!it.noCut) return Promise.resolve(CUT[it.id]);
   function done(src, cut) { return window.AuraCut.loadImg(src).then(function (img) { CUT[it.id] = { img: img, cut: cut, noCut: !!it.noCut }; return CUT[it.id]; }); }
@@ -997,13 +1067,14 @@ function logSlots(lg) {
   return o;
 }
 function cardSheet(slots, info) {
+  UI.cardSlots = slots; UI.cardInfo = info; info = Object.assign({}, info, { style: UI.cardStyle || 'kolaj' });
   if (!slots || !Object.keys(slots).some(function (k) { return slots[k]; })) { toast('Önce bir kombin olsun.'); return; }
   openSheet('<h3>Kombin kartı</h3><div class="bubble">Kartı hazırlıyorum, parçaların arka planını siliyorum…</div>');
-  window.AuraCard.render(slots, info, imgFor, L.COLORS).then(function (url) {
+  window.AuraCard.render(slots, info, info.style === 'kolaj' ? imgPlain : imgFor, L.COLORS).then(function (url) {
     UI.cardUrl = url; UI.cardName = 'aura-kombin-' + (info.date || todayStr()) + '.jpg';
     if (!$('#sheet').classList.contains('on')) return;
     $('#sheetIn').innerHTML = '<h3>Kombin kartı</h3><img src="' + url + '" alt="Kombin kartı" style="width:100%;border-radius:18px;border:1px solid var(--line)">' +
-      '<p class="sub small">Bir parçanın arka planı yanlış silindiyse Dolabım’da o parçaya dokun ve arka plan silmeyi kapat.</p>' +
+      '<div class="chips"><button class="chip" data-act="card-style" data-s="kolaj" aria-pressed="' + (info.style === 'kolaj') + '">Kolaj</button><button class="chip" data-act="card-style" data-s="kesik" aria-pressed="' + (info.style !== 'kolaj') + '">Arka plansız (deneysel)</button></div>' +
       '<div class="row"><button class="btn" data-act="card-share">Paylaş ya da kaydet</button><button class="btn alt" data-act="sheet-close">Kapat</button></div>';
   }).catch(function () { $('#sheetIn').innerHTML = '<h3>Kombin kartı</h3><p>Kartı hazırlayamadım, bir daha dene.</p><button class="btn alt" data-act="sheet-close">Kapat</button>'; });
 }
@@ -1109,7 +1180,7 @@ function saveItem() {
     altTur: f.type === 'alt' ? (f.altTur || '') : '', desen: f.desen || 'duz', parlak: !!f.parlak, dekolte: !!f.dekolte, spor: !!f.spor,
     dressQ: f.type === 'elbise' ? f.dressQ : undefined, added: f.added || L.dayStr(new Date()), cut: f.id ? !!getItem(f.id).cut : false };
   var ops = [];
-  if (f.photoFull) { ops.push(DB.set('photos', id, f.photoFull)); ops.push(DB.set('thumbs', id, f.photoThumb)); P[id] = f.photoThumb; ops.push(dropCut(id)); it.cut = false; delete P[id + '#cut']; enqueue({ t: 'cut', id: id }); }
+  if (f.photoFull) { ops.push(DB.set('photos', id, f.photoFull)); ops.push(DB.set('thumbs', id, f.photoThumb)); P[id] = f.photoThumb; ops.push(dropCut(id)); it.cut = false; delete P[id + '#cut']; if (S.settings.autoCut) enqueue({ t: 'cut', id: id }); }
   if (f.id) it.noCut = !!getItem(f.id).noCut;
   it.review = false; it.pending = false;
   var idx = S.items.map(function (i) { return i.id; }).indexOf(id);
@@ -1266,6 +1337,32 @@ document.addEventListener('click', function (e) {
     case 'card-plan': var pp = S.plans[UI.calDay] || {}; cardSheet(UI.plan.slots, cardInfo(UI.calDay, pp.mode, weatherFor(UI.calDay, pp), placeOf(pp).city)); break;
     case 'card-log': var lg = S.logs.filter(function (l) { return l.id === d.id; })[0]; if (lg) cardSheet(logSlots(lg), cardInfo(lg.date, null, null, '')); break;
     case 'card-share': shareCard(); break;
+    case 'card-style': UI.cardStyle = d.s; cardSheet(UI.cardSlots, UI.cardInfo); break;
+    case 'sel-on': UI.sel = []; render(); break;
+    case 'sel-off': UI.sel = null; render(); break;
+    case 'sel-toggle': var si = UI.sel.indexOf(d.id); if (si >= 0) UI.sel.splice(si, 1); else UI.sel.push(d.id); render(); break;
+    case 'sel-free': UI.sel.forEach(function (id) { var x = getItem(id); if (x) x.family = 'Takımsız'; }); UI.sel = null; UI.today.key = ''; save(); render(); toast('Takımdan çıkardım.'); break;
+    case 'sel-team':
+      openSheet('<h3>Takımın adı ne olsun?</h3><input type="text" id="team-name" placeholder="Örn. Spor takım, Kot takım"><div class="chips">' + famNames().filter(function (n) { return n !== 'Takımsız'; }).map(function (n) { return '<button class="chip" data-act="team-pick" data-fam="' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div><div class="row"><button class="btn" data-act="team-save">Kaydet</button><button class="btn alt" data-act="sheet-close">Vazgeç</button></div>'); break;
+    case 'team-pick': $('#team-name').value = d.fam; break;
+    case 'team-save':
+      var tn = $('#team-name').value.trim(); if (!tn) { toast('Takıma bir ad ver.'); break; }
+      UI.sel.forEach(function (id) { var x = getItem(id); if (x) x.family = tn; }); var cnt = UI.sel.length; UI.sel = null; UI.today.key = ''; save(); closeSheet(); render(); toast(cnt + ' parça “' + tn + '” oldu. Yine ayrı ayrı kombinlenirler.'); break;
+    case 'fam-rename':
+      UI.renFam = d.fam; openSheet('<h3>Takımın yeni adı</h3><input type="text" id="fam-new" value="' + esc(d.fam) + '"><div class="row"><button class="btn" data-act="fam-rename-save">Kaydet</button><button class="btn alt" data-act="sheet-close">Vazgeç</button></div>'); break;
+    case 'fam-rename-save':
+      var fn2 = $('#fam-new').value.trim() || 'Takımsız'; S.items.forEach(function (x) { if (x.family === UI.renFam) x.family = fn2; });
+      if (S.families[UI.renFam]) { S.families[fn2] = S.families[UI.renFam]; delete S.families[UI.renFam]; } save(); closeSheet(); render(); break;
+    case 'studio':
+      var sid = d.id;
+      confirmSheet('Bu parçanın temiz, beyaz zeminli ürün fotoğrafını Google’ın görsel modeli çizecek. Google bunun için görsel başına yaklaşık 0,04 dolar (1,5–2 TL) alıyor ve AI Studio’da faturalandırma açık olmalı. Devam edelim mi?', 'Evet, yap', function () { makeStudio(sid); }); break;
+    case 'studio-undo': undoStudio(d.id); break;
+    case 'tag-type': UI.tagItem().type = d.v; if (d.v !== 'alt') UI.tagItem().altTur = ''; render(); break;
+    case 'tag-color': UI.tagItem().color = d.v; render(); break;
+    case 'tag-set': UI.tagItem()[d.k] = d.v; render(); break;
+    case 'tag-ok': var ti = UI.tagItem(); ti.review = false; ti.pending = false; if (/^(Yeni parça|İnceleniyor)/.test(ti.name)) ti.name = ti.color + ' ' + L.TYPE_SHORT[ti.type].toLocaleLowerCase('tr'); UI.today.key = ''; save(); render(); break;
+    case 'tag-skip': UI.tagSkip = (UI.tagSkip || []).concat([UI.tagItem().id]); render(); break;
+    case 'tag-del': var td = UI.tagItem(); S.items = S.items.filter(function (x) { return x.id !== td.id; }); delete P[td.id]; DB.del('photos', td.id); DB.del('thumbs', td.id); save(); render(); break;
     case 'quick-cam': camInput.value = ''; camInput.click(); break;
     case 'quick-gallery': multiInput.value = ''; multiInput.click(); break;
     case 'quick-outfits': outfitInput.value = ''; outfitInput.click(); break;
@@ -1327,7 +1424,7 @@ document.addEventListener('click', function (e) {
       }).catch(function () { var box = $('#cityRes'); if (box) box.innerHTML = '<p class="sub small">İnternet yok gibi, sonra tekrar dene.</p>'; }); break;
     case 'city-pick': S.settings.city = d.n; S.settings.lat = +d.lat; S.settings.lon = +d.lon; $('#s-city').value = d.n; $('#cityRes').innerHTML = '<p class="sub small">' + esc(d.n) + ' seçildi. Kaydet’e basınca uygulanır.</p>'; break;
     case 'settings-save':
-      S.settings.name = $('#s-name').value.trim() || 'Amalia'; S.settings.repeatDays = +$('#s-rep').value; S.settings.aiKey = $('#s-key').value.trim();
+      S.settings.name = $('#s-name').value.trim() || 'Amalia'; S.settings.repeatDays = +$('#s-rep').value; S.settings.aiKey = $('#s-key').value.trim(); S.settings.autoCut = $('#s-autocut').checked; S.settings.showCut = $('#s-showcut').checked; UI.aiErr = null;
       UI.manualTemp = null; UI.weather = null; UI.today.key = ''; save(); closeSheet(); renderHeader(); render(); loadWeather(); toast('Kaydettim.'); break;
     case 'backup': exportBackup().then(function () { toast('Yedek hazır.'); }).catch(function (err) { if (err && /cancel|abort/i.test(String(err.message || err))) return; toast('Yedek alınamadı: ' + (err && err.message ? err.message : 'bilinmeyen hata')); }); break;
     case 'restore': importInput.value = ''; importInput.click(); break;
@@ -1410,7 +1507,8 @@ function boot() {
     if (S.settings.lastWeather && S.settings.lastWeather.date === L.dayStr(new Date())) UI.weather = S.settings.lastWeather;
     history.replaceState({ tab: 'today' }, '');
     S.queue = S.queue || [];
-    S.items.forEach(function (i) { if (!i.cut && !i.cutTried && !i.noCut && P[i.id]) enqueue({ t: 'cut', id: i.id }); });
+    if (!S.settings.autoCut) S.queue = S.queue.filter(function (t) { return t.t !== 'cut'; });
+    fixStuck();
     renderHeader(); render(); loadWeather(); pump();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   });
