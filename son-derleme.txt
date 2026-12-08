@@ -1,0 +1,324 @@
+derleme: 8  commit: d4534f2e56f1b19760c9489ae380c8ffbad1abaf  sonuc: success
+===== ci-1-paket.log =====
+npm warn deprecated tar@6.2.1: Old versions of tar are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+npm warn deprecated glob@9.3.5: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+
+added 131 packages in 6s
+===== ci-2-test.log =====
+ok - renk uyumu: nötr her şeyle, bordo+pudra yüksek, bordo+kırmızı düşük
+ok - takım parçaları farklı ailelerden karışabilir (kilit kapalı)
+ok - kilit açıkken aileler karışmaz
+ok - kirli parça önerilmez
+ok - sıcakta kışlık, soğukta ayakkabı yazlık parça elenir
+ok - tekrar kısıtı: 7 gün içinde giyilen aynı taban önerilmez, tek seçenek varsa tekrar işaretlenir
+ok - soğukta katman ve kaban eklenir, kaban yoksa uyarı bayrağı
+ok - yazlık elbise soğukta yalnızca katmanla önerilir ve çorap uyarısı gelir
+ok - değiştirme seçenekleri uyum yüzdesiyle sıralı gelir, mevcut ve kullanılan parça gelmez
+ok - kışa uyarlama: etek gibi tarifi yalnızca kullanıcı onayladıysa gelir
+ok - eksik parça ipucu
+ok - kullanım sayacı
+ok - mod: düğünde mini etek ve dekolte yok, topuklu serbest, açık renk geride
+ok - mod: tam gün provada spor parçalar öne, dersten sonra provada mini yok
+ok - mod: kamera önünde desen ve parlaklık uyarısı, düğünde uyarı yok
+ok - öğrenme: kendi kombinim öne çıkar, sevmedim geriye düşer, başka bir şey etkisiz
+ok - kumaş: soğukta kalın, sıcakta ince öne çıkar
+ok - çamaşırdaki parça önerilmez
+ok - planlama: ileri günde çamaşırdaki parça uyarıyla önerilir, planlanan kombin tekrar edilmez
+ok - aksesuar: en fazla üç, türler tekrarlanmaz, altın ve gümüş karışmaz, kemer yalnızca altla
+ok - unutulan parça: seçilen parça kombinde mutlaka yer alır
+ok - valiz: valize girmiş parçalar tekrar kullanılır
+ok - valiz eşya listesi: kısa ve uzun yolculuk ayrışır, sayılar güne göre
+ok - eksik parça: olmayan temel parçayı kombin sayısına göre önerir, olanı önermez
+ok - aylık özet: en çok giyilen renk ve geçen ayla fark
+
+25 test geçti
+yazı tipleri hazır: 6 tanım
+
+  www/vendor-bg.js  671.4kb
+
+⚡ Done in 81ms
+arka plan modeli hazır: 64.6 MB
+===== ci-3-android.log =====
+✔ Adding native android project in android in 35.13ms
+✔ add in 35.81ms
+✔ Copying web assets from www to android/app/src/main/assets/public in 35.87ms
+✔ Creating capacitor.config.json in android/app/src/main/assets in 429.26μs
+✔ copy android in 46.07ms
+✔ Updating Android plugins in 1.64ms
+[info] Found 2 Capacitor plugins for android:
+       @capacitor/filesystem@6.0.4
+       @capacitor/share@6.0.4
+✔ update android in 21.45ms
+✔ Syncing Gradle in 164.00μs
+[success] android platform added!
+Follow the Developer Workflow guide to get building:
+https://capacitorjs.com/docs/basics/workflow
+güncellendi: android/app/src/main/AndroidManifest.xml
+güncellendi: android/app/build.gradle
+simge klasörü: 5
+güncellendi: android/app/src/main/res/values/ic_launcher_background.xml
+✔ Copying web assets from www to android/app/src/main/assets/public in 41.39ms
+✔ Creating capacitor.config.json in android/app/src/main/assets in 1.04ms
+✔ copy android in 51.52ms
+✔ Updating Android plugins in 1.59ms
+[info] Found 2 Capacitor plugins for android:
+       @capacitor/filesystem@6.0.4
+       @capacitor/share@6.0.4
+✔ update android in 30.32ms
+[info] Sync finished in 0.095s
+===== ci-4-derleme.log =====
+
+For more details see https://docs.gradle.org/8.2.1/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.2.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :app
+WARNING: Using flatDir should be avoided because it doesn't support any meta-data formats.
+
+> Configure project :capacitor-cordova-android-plugins
+WARNING: Using flatDir should be avoided because it doesn't support any meta-data formats.
+Warning: SDK processing. This version only understands SDK XML versions up to 3 but an SDK XML file of version 4 was encountered. This can happen if you use versions of Android Studio and the command-line tools that were released at different times.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :capacitor-android:preBuild UP-TO-DATE
+> Task :capacitor-android:preReleaseBuild UP-TO-DATE
+> Task :capacitor-cordova-android-plugins:preBuild UP-TO-DATE
+> Task :capacitor-cordova-android-plugins:preReleaseBuild UP-TO-DATE
+> Task :capacitor-filesystem:preBuild UP-TO-DATE
+> Task :capacitor-filesystem:preReleaseBuild UP-TO-DATE
+> Task :capacitor-android:writeReleaseAarMetadata
+> Task :app:javaPreCompileRelease
+> Task :capacitor-filesystem:writeReleaseAarMetadata
+> Task :capacitor-cordova-android-plugins:writeReleaseAarMetadata
+> Task :capacitor-share:preBuild UP-TO-DATE
+> Task :capacitor-share:preReleaseBuild UP-TO-DATE
+> Task :capacitor-share:writeReleaseAarMetadata
+> Task :app:generateReleaseResValues
+> Task :capacitor-android:generateReleaseResValues
+> Task :capacitor-android:generateReleaseResources
+> Task :app:checkReleaseAarMetadata
+> Task :capacitor-android:packageReleaseResources
+> Task :capacitor-cordova-android-plugins:generateReleaseResValues
+> Task :capacitor-cordova-android-plugins:generateReleaseResources
+> Task :capacitor-cordova-android-plugins:packageReleaseResources
+> Task :capacitor-filesystem:generateReleaseResValues
+> Task :capacitor-filesystem:generateReleaseResources
+> Task :capacitor-filesystem:packageReleaseResources
+> Task :capacitor-share:generateReleaseResValues
+> Task :capacitor-share:generateReleaseResources
+> Task :capacitor-share:packageReleaseResources
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:generateReleaseResources
+> Task :app:packageReleaseResources
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease
+> Task :capacitor-android:extractDeepLinksRelease
+> Task :capacitor-cordova-android-plugins:extractDeepLinksRelease
+> Task :app:parseReleaseLocalResources
+> Task :capacitor-filesystem:extractDeepLinksRelease
+> Task :capacitor-android:processReleaseManifest
+> Task :capacitor-cordova-android-plugins:processReleaseManifest
+> Task :capacitor-share:extractDeepLinksRelease
+> Task :capacitor-filesystem:processReleaseManifest
+> Task :app:mergeReleaseResources
+> Task :capacitor-share:processReleaseManifest
+> Task :capacitor-android:compileReleaseLibraryResources
+> Task :capacitor-android:parseReleaseLocalResources
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :capacitor-cordova-android-plugins:compileReleaseLibraryResources
+> Task :capacitor-filesystem:compileReleaseLibraryResources
+> Task :capacitor-cordova-android-plugins:parseReleaseLocalResources
+> Task :capacitor-filesystem:parseReleaseLocalResources
+> Task :capacitor-share:compileReleaseLibraryResources
+> Task :capacitor-android:generateReleaseRFile
+> Task :capacitor-cordova-android-plugins:generateReleaseRFile
+> Task :capacitor-filesystem:generateReleaseRFile
+> Task :capacitor-android:javaPreCompileRelease
+> Task :capacitor-share:parseReleaseLocalResources
+> Task :capacitor-cordova-android-plugins:javaPreCompileRelease
+
+> Task :capacitor-android:compileReleaseJavaWithJavac
+Note: Some input files use unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+> Task :capacitor-share:generateReleaseRFile
+> Task :capacitor-android:bundleLibCompileToJarRelease
+> Task :capacitor-cordova-android-plugins:compileReleaseJavaWithJavac NO-SOURCE
+> Task :capacitor-cordova-android-plugins:bundleLibCompileToJarRelease
+> Task :capacitor-filesystem:javaPreCompileRelease
+> Task :capacitor-share:javaPreCompileRelease
+> Task :app:processReleaseResources
+> Task :capacitor-filesystem:compileReleaseJavaWithJavac
+> Task :capacitor-filesystem:bundleLibCompileToJarRelease
+> Task :capacitor-share:compileReleaseJavaWithJavac
+> Task :capacitor-share:bundleLibCompileToJarRelease
+> Task :app:extractProguardFiles
+> Task :app:compileReleaseJavaWithJavac
+> Task :capacitor-android:processReleaseJavaRes NO-SOURCE
+> Task :capacitor-android:bundleLibRuntimeToJarRelease
+> Task :capacitor-android:mergeReleaseJniLibFolders
+> Task :capacitor-android:createFullJarRelease
+> Task :capacitor-android:mergeReleaseNativeLibs NO-SOURCE
+> Task :capacitor-android:stripReleaseDebugSymbols NO-SOURCE
+> Task :capacitor-android:extractDeepLinksForAarRelease
+> Task :capacitor-android:copyReleaseJniLibsProjectAndLocalJars
+> Task :capacitor-android:extractReleaseAnnotations
+> Task :capacitor-android:mergeReleaseGeneratedProguardFiles
+> Task :capacitor-android:mergeReleaseConsumerProguardFiles
+> Task :capacitor-android:mergeReleaseShaders
+> Task :capacitor-android:compileReleaseShaders NO-SOURCE
+> Task :capacitor-android:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-android:packageReleaseAssets
+> Task :capacitor-android:prepareLintJarForPublish
+> Task :capacitor-android:prepareReleaseArtProfile
+> Task :capacitor-android:extractProguardFiles
+> Task :capacitor-android:writeReleaseLintModelMetadata
+> Task :capacitor-cordova-android-plugins:processReleaseJavaRes NO-SOURCE
+> Task :capacitor-cordova-android-plugins:bundleLibRuntimeToJarRelease
+> Task :capacitor-cordova-android-plugins:mergeReleaseJniLibFolders
+> Task :capacitor-cordova-android-plugins:createFullJarRelease
+> Task :capacitor-cordova-android-plugins:mergeReleaseNativeLibs NO-SOURCE
+> Task :capacitor-cordova-android-plugins:stripReleaseDebugSymbols NO-SOURCE
+> Task :capacitor-cordova-android-plugins:copyReleaseJniLibsProjectAndLocalJars
+> Task :capacitor-cordova-android-plugins:extractDeepLinksForAarRelease
+> Task :capacitor-android:mergeReleaseJavaResource
+> Task :capacitor-cordova-android-plugins:extractReleaseAnnotations
+> Task :capacitor-android:syncReleaseLibJars
+> Task :capacitor-android:bundleReleaseLocalLintAar
+> Task :capacitor-cordova-android-plugins:mergeReleaseGeneratedProguardFiles
+> Task :capacitor-cordova-android-plugins:mergeReleaseConsumerProguardFiles
+> Task :capacitor-cordova-android-plugins:mergeReleaseShaders
+> Task :capacitor-cordova-android-plugins:compileReleaseShaders NO-SOURCE
+> Task :capacitor-cordova-android-plugins:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-cordova-android-plugins:packageReleaseAssets
+> Task :capacitor-cordova-android-plugins:prepareLintJarForPublish
+> Task :capacitor-cordova-android-plugins:prepareReleaseArtProfile
+> Task :capacitor-cordova-android-plugins:mergeReleaseJavaResource
+> Task :capacitor-android:generateReleaseLintModel
+> Task :capacitor-cordova-android-plugins:syncReleaseLibJars
+> Task :capacitor-cordova-android-plugins:bundleReleaseLocalLintAar
+> Task :capacitor-cordova-android-plugins:extractProguardFiles
+> Task :capacitor-cordova-android-plugins:writeReleaseLintModelMetadata
+> Task :capacitor-filesystem:bundleLibRuntimeToJarRelease
+> Task :capacitor-cordova-android-plugins:generateReleaseLintModel
+> Task :capacitor-filesystem:processReleaseJavaRes NO-SOURCE
+> Task :capacitor-filesystem:createFullJarRelease
+> Task :capacitor-filesystem:mergeReleaseJniLibFolders
+> Task :capacitor-filesystem:mergeReleaseNativeLibs NO-SOURCE
+> Task :capacitor-filesystem:stripReleaseDebugSymbols NO-SOURCE
+> Task :capacitor-filesystem:copyReleaseJniLibsProjectAndLocalJars
+> Task :capacitor-filesystem:extractDeepLinksForAarRelease
+> Task :capacitor-filesystem:extractReleaseAnnotations
+> Task :capacitor-filesystem:mergeReleaseGeneratedProguardFiles
+> Task :capacitor-filesystem:mergeReleaseConsumerProguardFiles
+> Task :capacitor-filesystem:mergeReleaseShaders
+> Task :capacitor-filesystem:compileReleaseShaders NO-SOURCE
+> Task :capacitor-filesystem:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-filesystem:packageReleaseAssets
+> Task :capacitor-filesystem:prepareLintJarForPublish
+> Task :capacitor-filesystem:prepareReleaseArtProfile
+> Task :capacitor-filesystem:mergeReleaseJavaResource
+> Task :capacitor-filesystem:extractProguardFiles
+> Task :capacitor-filesystem:syncReleaseLibJars
+> Task :capacitor-filesystem:bundleReleaseLocalLintAar
+> Task :capacitor-filesystem:writeReleaseLintModelMetadata
+> Task :capacitor-filesystem:generateReleaseLintModel
+> Task :capacitor-share:processReleaseJavaRes NO-SOURCE
+> Task :capacitor-share:bundleLibRuntimeToJarRelease
+> Task :capacitor-share:createFullJarRelease
+> Task :capacitor-share:mergeReleaseJniLibFolders
+> Task :capacitor-share:mergeReleaseNativeLibs NO-SOURCE
+> Task :capacitor-share:stripReleaseDebugSymbols NO-SOURCE
+> Task :capacitor-share:copyReleaseJniLibsProjectAndLocalJars
+> Task :capacitor-share:extractDeepLinksForAarRelease
+> Task :capacitor-share:extractReleaseAnnotations
+> Task :capacitor-share:mergeReleaseGeneratedProguardFiles
+> Task :capacitor-share:mergeReleaseConsumerProguardFiles
+> Task :capacitor-share:mergeReleaseShaders
+> Task :capacitor-share:compileReleaseShaders NO-SOURCE
+> Task :capacitor-share:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-share:packageReleaseAssets
+> Task :capacitor-share:prepareLintJarForPublish
+> Task :capacitor-share:prepareReleaseArtProfile
+> Task :capacitor-share:mergeReleaseJavaResource
+> Task :capacitor-share:syncReleaseLibJars
+> Task :capacitor-share:bundleReleaseLocalLintAar
+> Task :capacitor-share:extractProguardFiles
+> Task :capacitor-share:writeReleaseLintModelMetadata
+> Task :capacitor-share:generateReleaseLintModel
+> Task :app:generateReleaseLintVitalReportModel
+> Task :capacitor-android:generateReleaseLintVitalModel
+> Task :capacitor-cordova-android-plugins:generateReleaseLintVitalModel
+> Task :capacitor-filesystem:generateReleaseLintVitalModel
+> Task :capacitor-share:generateReleaseLintVitalModel
+> Task :app:mergeReleaseJniLibFolders
+> Task :capacitor-android:copyReleaseJniLibsProjectOnly
+> Task :capacitor-cordova-android-plugins:copyReleaseJniLibsProjectOnly
+> Task :capacitor-filesystem:copyReleaseJniLibsProjectOnly
+> Task :capacitor-share:copyReleaseJniLibsProjectOnly
+> Task :app:mergeReleaseNativeLibs NO-SOURCE
+> Task :app:stripReleaseDebugSymbols NO-SOURCE
+> Task :app:extractReleaseNativeSymbolTables NO-SOURCE
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:dexBuilderRelease
+> Task :app:desugarReleaseFileDependencies
+> Task :app:mergeReleaseArtProfile
+> Task :app:mergeExtDexRelease
+> Task :app:mergeReleaseGlobalSynthetics
+> Task :app:mergeReleaseShaders
+> Task :app:compileReleaseShaders NO-SOURCE
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:mergeReleaseAssets
+> Task :app:mergeDexRelease
+> Task :app:lintVitalAnalyzeRelease
+> Task :app:compressReleaseAssets
+> Task :app:processReleaseJavaRes NO-SOURCE
+> Task :app:compileReleaseArtProfile
+> Task :app:optimizeReleaseResources
+> Task :app:collectReleaseDependencies
+> Task :app:mergeReleaseJavaResource
+> Task :capacitor-cordova-android-plugins:lintVitalAnalyzeRelease
+> Task :app:sdkReleaseDependencyData
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :capacitor-android:bundleReleaseAar
+> Task :capacitor-android:mapReleaseSourceSetPaths
+> Task :capacitor-filesystem:lintVitalAnalyzeRelease
+> Task :capacitor-android:mergeReleaseResources
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :capacitor-cordova-android-plugins:bundleReleaseAar
+> Task :capacitor-cordova-android-plugins:mapReleaseSourceSetPaths
+> Task :capacitor-share:lintVitalAnalyzeRelease
+> Task :capacitor-android:verifyReleaseResources
+> Task :capacitor-android:lintVitalAnalyzeRelease
+> Task :capacitor-cordova-android-plugins:mergeReleaseResources
+> Task :capacitor-android:assembleRelease
+> Task :capacitor-filesystem:bundleReleaseAar
+> Task :capacitor-filesystem:mapReleaseSourceSetPaths
+> Task :app:lintVitalReportRelease
+> Task :capacitor-filesystem:mergeReleaseResources
+> Task :app:lintVitalRelease
+> Task :app:assembleRelease
+> Task :capacitor-share:bundleReleaseAar
+> Task :capacitor-share:mapReleaseSourceSetPaths
+> Task :capacitor-cordova-android-plugins:verifyReleaseResources
+> Task :capacitor-share:mergeReleaseResources
+> Task :capacitor-cordova-android-plugins:assembleRelease
+> Task :capacitor-filesystem:verifyReleaseResources
+> Task :capacitor-filesystem:assembleRelease
+> Task :capacitor-share:verifyReleaseResources
+> Task :capacitor-share:assembleRelease
+
+BUILD SUCCESSFUL in 41s
+182 actionable tasks: 182 executed
+===== ci-5-imza.log =====
+V3.0 Signer: certificate DN: CN=Aura Dolap, O=Amalia
+V3.0 Signer: certificate SHA-256 digest: 6f08b991c55a32e773f7e82578fddf8fd1b2a4060fc112647026c18ae255543e
+V3.0 Signer: certificate SHA-1 digest: 6fe888f7d1c1aa0f41230e9095bb8de5500f7976
+-rw-r--r-- 1 runner runner 40060031 Dec  8 18:24 AuraDolap-v0.8.0.apk
