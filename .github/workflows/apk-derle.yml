@@ -52,7 +52,7 @@ jobs:
       - name: Testler ve yazı tipleri
         run: |
           set -o pipefail
-          { node scripts/testler.js && node scripts/hazirla.js; } 2>&1 | tee ci-2-test.log
+          { node scripts/testler.js && node scripts/hazirla.js && node scripts/bg-hazirla.js; } 2>&1 | tee ci-2-test.log
 
       - name: Android projesini hazırla
         run: |

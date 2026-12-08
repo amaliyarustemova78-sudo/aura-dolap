@@ -84,3 +84,5 @@ nav button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink
 .crop .btn.alt{color:#f7ebe6;border-color:#e9a6b8}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.qbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(74px + env(safe-area-inset-bottom,0px));z-index:4;background:var(--card);border:1px solid var(--pink);color:var(--ink);border-radius:18px;padding:8px 14px;font-size:13px;max-width:92%;text-align:center;box-shadow:0 4px 18px rgba(0,0,0,.12);display:none}

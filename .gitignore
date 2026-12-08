@@ -3,3 +3,5 @@ android/
 www/fonts/
 www/fonts.css
 *.apk
+www/bg/
+www/vendor-bg.js

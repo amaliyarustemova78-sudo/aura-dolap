@@ -1,6 +1,7 @@
-## Aura Dolap 0.6.0
+## Aura Dolap 0.7.0
 
-- **Bana sor:** Bugün ekranının üstünde. "Yarın sabah dersim, akşam provam var" gibi yazarsın; yapay zeka dolabındaki parçalara, hava tahminine, takvimine ve senin kurallarına bakarak kombin önerir. Önerilen kombini tek dokunuşla bugüne uygularsın, ileri bir gün içinse takvime planlarsın ya da kartını çıkarırsın.
-- **Aylık özet:** Günlük'ün üstünde. Bu ay kaç gün kayıt tuttuğun, en çok giydiğin renkler ve parçalar, geçen aya göre artan ve azalan renkler, bu ay hiç giymediğin parça sayısı.
-- **Dolabında eksik olanlar:** Alışveriş linki olmadan, hangi temel parçanın dolabındakilerle en çok yeni kombin çıkaracağını gösterir.
-- Kombin kayıtlarına o günün modu da yazılır.
+- **Beklemeden ekleme:** Ekle → "Fotoğraf çek" ya da "Galeriden seç (çoklu)". Fotoğraflar anında dolaba girer; tanıma ve arka plan silme arka planda sırayla yapılır. Ekranın altındaki küçük şerit kaç parçanın işlendiğini gösterir; bu sırada uygulamayı kullanmaya devam edebilirsin.
+- **Toplu kombin fotoğrafı:** Birden çok kombin fotoğrafını tek seferde seç; içlerindeki parçalar arka planda bulunup dolaba eklenir.
+- **Kontrol et:** Yapay zekanın doldurduğu parçalar "Kontrol et" etiketiyle gelir. Dolabım'daki "Kontrol et" filtresinden bakıp "Doğru" ya da "Düzelt" dersin.
+- **Gerçek arka plan silme:** Tabletin içinde, internetsiz çalışan bir yapay zeka modeli parçaların arka planını siler. Dolabım'daki küçük resimler de artık arka plansız görünür. Eski parçaların arka planları da kendiliğinden sırayla silinir.
+- **Daha hızlı tanıma:** Fotoğraflar küçültülüp hızlı model ile gönderilir; cevap gelmeyen istekler 45 saniyede kesilir. Ücretsiz sınır dolarsa uygulama bekleyip kendisi tekrar dener.

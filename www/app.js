@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 var L = window.AuraLogic;
-var VERSION = '0.6.0';
+var VERSION = '0.7.0';
 var AI = window.AuraAI;
 var STATE_LABEL = { temiz: 'Temiz', kirli: 'Çamaşırda', utu: 'Ütü bekliyor' };
 
@@ -55,20 +55,22 @@ function save() { return DB.set('kv', 'state', S).catch(function () { toast('Kay
 
 /* ---------- görseller ---------- */
 function readFile(f) { return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; r.readAsDataURL(f); }); }
-function resize(src, max, q) {
+function resize(src, max, q, png) {
   return new Promise(function (res, rej) {
     var img = new Image();
     img.onload = function () {
       var sc = Math.min(1, max / Math.max(img.width, img.height));
       var cv = document.createElement('canvas'); cv.width = Math.round(img.width * sc); cv.height = Math.round(img.height * sc);
       cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
-      res(cv.toDataURL('image/jpeg', q || 0.85));
+      res(png ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', q || 0.85));
     };
     img.onerror = function () { rej(new Error('Fotoğraf açılamadı')); };
     img.src = src;
   });
 }
 function thumbStyle(it) {
+  var c = !it.noCut && it.cut && P[it.id + '#cut'];
+  if (c) return 'background-image:url(' + c + ');background-size:contain;background-repeat:no-repeat;background-position:center;background-color:transparent';
   if (P[it.id]) return 'background-image:url(' + P[it.id] + ')';
   return 'background:' + (L.COLORS[it.color] || '#ccc');
 }
@@ -137,14 +139,15 @@ function planRecent(date) {
   });
   return out;
 }
+function readyItems() { return S.items.filter(function (i) { return !i.pending; }); }
 function ctx() {
-  return { items: S.items, logs: S.logs, families: S.families, today: L.dayStr(new Date()), weather: curWeather(), repeatDays: S.settings.repeatDays, seed: L.dayStr(new Date()),
+  return { items: readyItems(), logs: S.logs, families: S.families, today: L.dayStr(new Date()), weather: curWeather(), repeatDays: S.settings.repeatDays, seed: L.dayStr(new Date()),
     mode: UI.mode, learned: L.learn(S.logs, S.dislikes, S.removed), extraRecent: planRecent(todayStr()), mustInclude: UI.must };
 }
 function ctxFor(date) {
   if (date === todayStr()) return ctx();
   var p = S.plans[date] || {};
-  return { items: S.items, logs: S.logs, families: S.families, today: date, weather: weatherFor(date, p), repeatDays: S.settings.repeatDays, seed: date,
+  return { items: readyItems(), logs: S.logs, families: S.families, today: date, weather: weatherFor(date, p), repeatDays: S.settings.repeatDays, seed: date,
     mode: p.mode || 'gunluk', learned: L.learn(S.logs, S.dislikes, S.removed), extraRecent: planRecent(date), allowDirty: L.daysBetween(todayStr(), date) >= 2 };
 }
 function resolveSlots(ids) {
@@ -250,6 +253,7 @@ function famNames() {
 function tile(it) {
   var tags = '';
   if (it.state !== 'temiz') tags += '<span class="tag bad">' + STATE_LABEL[it.state] + '</span>';
+  if (it.pending) tags += '<span class="tag">İnceleniyor</span>'; else if (it.review) tags += '<span class="tag">Kontrol et</span>';
   if (it.season === 'yaz') tags += '<span class="tag">Yazlık</span>'; else if (it.season === 'kis') tags += '<span class="tag">Kışlık</span>';
   return '<button class="tile" data-act="item" data-id="' + it.id + '"><div class="ph" style="' + thumbStyle(it) + '"></div><div class="cap"><b>' + esc(it.name) + '</b><small>' + L.TYPE_SHORT[it.type] + ' · ' + esc(it.color) + '</small><div>' + tags + '</div></div></button>';
 }
@@ -278,12 +282,14 @@ function viewCloset() {
   }
   h += '<input type="search" id="q" placeholder="Parça ara" value="' + esc(UI.q) + '" aria-label="Parça ara"><div class="chips">';
   h += '<button class="chip" data-act="ftype" data-t="" aria-pressed="' + (UI.type === '') + '">Hepsi</button>';
+  var nRev = S.items.filter(function (i) { return i.review; }).length;
+  if (nRev) h += '<button class="chip" data-act="ftype" data-t="__review" aria-pressed="' + (UI.type === '__review') + '">Kontrol et (' + nRev + ')</button>';
   Object.keys(L.TYPE_SHORT).forEach(function (t) { if (S.items.some(function (i) { return i.type === t; })) h += '<button class="chip" data-act="ftype" data-t="' + t + '" aria-pressed="' + (UI.type === t) + '">' + L.TYPE_SHORT[t] + '</button>'; });
   h += '</div>';
   var q = UI.q.trim().toLocaleLowerCase('tr'), any = false;
   famNames().forEach(function (f) {
     var list = S.items.filter(function (i) {
-      return (i.family || 'Takımsız') === f && (!UI.type || (UI.type === '__bakim' ? i.state !== 'temiz' : i.type === UI.type)) && (!q || (i.name + ' ' + i.color).toLocaleLowerCase('tr').indexOf(q) >= 0);
+      return (i.family || 'Takımsız') === f && (!UI.type || (UI.type === '__bakim' ? i.state !== 'temiz' : UI.type === '__review' ? i.review : i.type === UI.type)) && (!q || (i.name + ' ' + i.color).toLocaleLowerCase('tr').indexOf(q) >= 0);
     });
     if (!list.length) return; any = true;
     h += '<section class="fam"><header><h3>' + esc(f) + ' <span class="sub small">' + list.length + ' parça</span></h3>';
@@ -300,10 +306,13 @@ function viewCloset() {
 function viewAdd() {
   if (UI.form) return viewForm();
   if (UI.opics) return viewOutfitPhoto();
-  return '<h2>Dolabına ne ekleyelim?</h2><div class="cols">' +
-    '<div class="recipe"><h3>Tek parça ekle</h3><p class="sub">' + (aiOn() ? 'Fotoğrafını çek, türünü, rengini, kumaşını ve boyunu ben doldurayım. Sen sadece kontrol et.' : 'Yeni aldığın ya da dolapta duran bir parçanın fotoğrafını çek, bilgilerini yaz.') + '</p><button class="btn" data-act="new-item">Parça ekle</button></div>' +
-    '<div class="recipe"><h3>Kombin fotoğrafından ekle</h3><p class="sub">' + (aiOn() ? 'Eski kombin fotoğrafını seç, içindeki parçaları ben bulayım. Sen hangilerini ekleyeceğini seç.' : 'Eski kombin fotoğraflarından parçaları tek tek kırpıp dolabına ekle.') + '</p><button class="btn" data-act="outfit-photo">Fotoğraf seç</button></div></div>' +
-    (aiOn() ? '' : '<div class="bubble">Fotoğraftan otomatik tanıma için Ayarlar’a yapay zeka anahtarını yapıştır.</div>');
+  var qt = queueText(), rv = S.items.filter(function (i) { return i.review; }).length;
+  return '<h2>Dolabına ne ekleyelim?</h2>' + (qt ? '<div class="bubble">' + qt + '</div>' : '') +
+    '<div class="cols"><div class="recipe"><h3>Hızlı ekle</h3><p class="sub">Fotoğrafı çek ya da galeriden istediğin kadar seç. Hepsi hemen dolaba girer. ' + (aiOn() ? 'Türünü, rengini, kumaşını ve arka planını' : 'Arka planını') + ' ben arka planda hallederim, beklemene gerek yok.</p>' +
+    '<div class="row"><button class="btn" data-act="quick-cam">Fotoğraf çek</button><button class="btn alt" data-act="quick-gallery">Galeriden seç (çoklu)</button></div></div>' +
+    '<div class="recipe"><h3>Kombin fotoğraflarından</h3><p class="sub">' + (aiOn() ? 'Eski kombin fotoğraflarını toplu seç. İçlerindeki parçaları arka planda bulup dolabına eklerim.' : 'Bunun için Ayarlar’a yapay zeka anahtarını eklemen gerekiyor.') + '</p><div class="row"><button class="btn alt" data-act="quick-outfits"' + (aiOn() ? '' : ' disabled') + '>Kombin fotoğrafları seç</button><button class="btn alt sm" data-act="outfit-photo">Tek fotoğrafı elle kırp</button></div></div></div>' +
+    (rv ? '<div class="bubble"><b>' + rv + ' parça</b> kontrolünü bekliyor. Dolabım’da “Kontrol et” filtresinden bakıp yanlışları düzeltebilirsin.<div class="row" style="margin-bottom:0"><button class="btn alt sm" data-act="goto-review">Kontrol et</button></div></div>' : '') +
+    '<p class="small sub">Tek tek, bilgilerini kendin yazarak eklemek istersen: <button class="btn alt sm" data-act="new-item">Elle ekle</button></p>';
 }
 function blankForm() { return { id: null, name: '', type: 'ust', color: 'Siyah', season: 'hepsi', family: 'Takımsız', state: 'temiz', bot: false, topuk: false,
   kalinlik: '', boy: '', altTur: '', desen: 'duz', parlak: false, dekolte: false, spor: false,
@@ -633,6 +642,8 @@ function itemSheet(id) {
   h += '<p class="sub small">' + (u ? u.count + ' kez giydin, son giyiş: ' + fmtDate(u.last) : 'Henüz giyildi olarak kaydedilmedi.') + '</p>';
   h += '<div class="chips">' + [['temiz', 'Temiz'], ['kirli', 'Çamaşıra attım'], ['utu', 'Ütü bekliyor']].map(function (p) { return '<button class="chip" data-act="state" data-id="' + id + '" data-s="' + p[0] + '" aria-pressed="' + (it.state === p[0]) + '">' + p[1] + '</button>'; }).join('') + '</div>';
   if (P[id]) h += '<div class="switch" style="margin:8px 0"><button type="button" data-act="nocut" data-id="' + id + '" aria-pressed="' + !it.noCut + '" aria-label="Kombin kartında arka planı sil"></button><span>' + (it.noCut ? 'Kombin kartında arka planı silme' : 'Kombin kartında arka planı sil') + '</span></div>';
+  if (it.pending) h += '<p class="small sub">Bu parçayı henüz tanıyorum. Bitince bilgileri kendiliğinden dolacak.</p>';
+  else if (it.review) h += '<div class="bubble">Bilgileri doğru mu? <div class="row" style="margin-bottom:0"><button class="btn sm" data-act="review-ok" data-id="' + id + '">Doğru</button><button class="btn alt sm" data-act="edit" data-id="' + id + '">Düzelt</button></div></div>';
   h += '<div class="row"><button class="btn" data-act="edit" data-id="' + id + '">Düzenle</button><button class="btn danger" data-act="remove" data-id="' + id + '">Dolaptan çıkar</button></div>';
   openSheet(h);
   DB.get('photos', id).then(function (full) { var el = $('#sheetPhoto'); if (full && el) { el.style.backgroundImage = 'url(' + full + ')'; el.style.backgroundSize = 'contain'; } });
@@ -658,6 +669,7 @@ function settingsSheet() {
   h += '<label class="l">Tema</label><div class="chips">' + [['', 'Cihaza göre'], ['light', 'Açık'], ['dark', 'Koyu']].map(function (t) { return '<button class="chip" data-act="theme" data-t="' + t[0] + '" aria-pressed="' + (s.theme === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>';
   h += '<label class="l" for="s-key">Yapay zeka anahtarı (Google AI Studio)</label><p class="sub small">Fotoğraftan parça tanımak için. Anahtar yalnızca bu tablette saklanır.</p>' +
     '<div class="row" style="margin:0"><input type="password" id="s-key" value="' + esc(s.aiKey || '') + '" placeholder="AIza… ya da AQ.…" style="flex:1" autocomplete="off"><button class="btn alt sm" data-act="ai-test">Dene</button></div><div id="aiRes"></div>';
+  h += '<label class="l">Arka planlar</label><div class="row" style="margin-top:0"><button class="btn alt sm" data-act="cut-all">Tüm parçaların arka planını sil</button></div>';
   h += '<label class="l">Yedek</label><p class="sub small">Uygulamayı silersen dolabın da silinir. Düzenli yedek al.</p><div class="row" style="margin-top:0"><button class="btn alt sm" data-act="backup">Yedek al</button><button class="btn alt sm" data-act="restore">Yedekten yükle</button></div>';
   var rem = S.removed.filter(function (r) { return r.item; });
   if (rem.length) h += '<div class="row"><button class="btn alt sm" data-act="removed-list">Çıkardığım parçalar (' + rem.length + ')</button></div>';
@@ -802,6 +814,160 @@ function makeTrip() {
   }).catch(function () { UI.tripBusy = false; render(); toast('Valizi hazırlayamadım, bir daha dene.'); });
 }
 
+/* ---------- arka plan kuyruğu: yapay zeka tanıma ve arka plan silme ---------- */
+// Fotoğraflar hemen dolaba eklenir; tanıma ve arka plan silme sırayla arka planda yapılır.
+var Q = { busy: false, lastAI: 0, wait: null };
+function enqueue(task) {
+  S.queue = S.queue || [];
+  if (S.queue.some(function (t) { return t.t === task.t && t.id === task.id; })) return;
+  S.queue.push(task);
+}
+function queueCount() {
+  var q = S.queue || [];
+  return { tag: q.filter(function (t) { return t.t === 'tag' || t.t === 'outfit'; }).length, cut: q.filter(function (t) { return t.t === 'cut'; }).length };
+}
+function queueText() {
+  var c = queueCount(); if (!c.tag && !c.cut) return '';
+  var bits = [];
+  if (c.tag) bits.push(c.tag + ' fotoğrafı tanıyorum');
+  if (c.cut) bits.push(c.cut + ' parçanın arka planını siliyorum');
+  return 'Arka planda: ' + bits.join(', ') + '. Sen eklemeye devam edebilirsin.';
+}
+function refreshQueueUI() {
+  var el = $('#qbar'), txt = queueText();
+  if (!el) { el = document.createElement('div'); el.id = 'qbar'; el.className = 'qbar'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = txt; el.style.display = txt ? 'block' : 'none';
+}
+function softRender() {
+  // kullanıcı yazarken ekranı yenileme
+  var a = document.activeElement;
+  if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT')) return;
+  if ($('#sheet').classList.contains('on') || $('#crop').classList.contains('on') || UI.form) return;
+  if (UI.tab === 'closet' || UI.tab === 'add' || UI.tab === 'today') render();
+}
+function nextTask() {
+  var q = S.queue || [], now = Date.now();
+  // önce tanıma (hızlı), sonra arka plan silme (yavaş)
+  var tag = q.filter(function (t) { return (t.t === 'tag' || t.t === 'outfit') && (!t.after || t.after <= now); })[0];
+  if (tag && aiOn()) return tag;
+  if (tag && !aiOn()) { S.queue = q.filter(function (t) { return t.t !== 'tag' && t.t !== 'outfit'; }); return nextTask(); }
+  return q.filter(function (t) { return t.t === 'cut' && (!t.after || t.after <= now); })[0] || null;
+}
+function doneTask(t) { S.queue = (S.queue || []).filter(function (x) { return x !== t; }); }
+function pump() {
+  refreshQueueUI();
+  if (Q.busy) return;
+  var t = nextTask();
+  if (!t) {
+    var later = (S.queue || []).map(function (x) { return x.after || 0; }).filter(Boolean);
+    if (later.length && !Q.wait) Q.wait = setTimeout(function () { Q.wait = null; pump(); }, Math.max(1000, Math.min.apply(null, later) - Date.now()));
+    return;
+  }
+  Q.busy = true;
+  var gap = (t.t === 'tag' || t.t === 'outfit') ? Math.max(0, 4500 - (Date.now() - Q.lastAI)) : 0;
+  setTimeout(function () {
+    var run = t.t === 'tag' ? runTag(t) : t.t === 'outfit' ? runOutfitTask(t) : runCut(t);
+    run.then(function () { doneTask(t); }, function (err) {
+      var code = err && err.code;
+      if (code === 'limit' || code === 'net' || code === 'model') { t.after = Date.now() + (code === 'limit' ? 65000 : 30000); t.tries = (t.tries || 0) + 1; if (t.tries > 30) doneTask(t); }
+      else if (code === 'key') { S.queue = (S.queue || []).filter(function (x) { return x.t !== 'tag' && x.t !== 'outfit'; }); toast(AI.message('key')); }
+      else doneTask(t);
+    }).then(function () { Q.busy = false; save(); softRender(); pump(); });
+  }, gap);
+}
+function runTag(t) {
+  var it = getItem(t.id); if (!it || !it.pending) return Promise.resolve();
+  return DB.get('photos', it.id).then(function (full) {
+    if (!full) { it.pending = false; return; }
+    return resize(full, 640, 0.85).then(function (small) {
+      Q.lastAI = Date.now();
+      return AI.analyzeItem(S.settings.aiKey, small).then(function (r) {
+        var cur = getItem(t.id); if (!cur) return;
+        ['type', 'color', 'season', 'kalinlik', 'boy', 'altTur', 'desen', 'parlak', 'dekolte', 'spor', 'bot', 'topuk', 'aksTur', 'metal'].forEach(function (k) { if (r[k] !== undefined) cur[k] = r[k]; });
+        if (cur.type === 'elbise') cur.dressQ = { kolsuz: false, ince: r.kalinlik === 'ince', etekOlur: false };
+        cur.name = r.name; cur.pending = false; cur.review = true; UI.today.key = '';
+      });
+    });
+  });
+}
+function runOutfitTask(t) {
+  var key = 'outfit-' + t.id;
+  return DB.get('photos', key).then(function (src) {
+    if (!src) return;
+    return resize(src, 1000, 0.85).then(function (s1) {
+      Q.lastAI = Date.now();
+      return AI.analyzeOutfit(S.settings.aiKey, s1).then(function (list) {
+        return Promise.all(list.map(function (x) {
+          return cropBox(s1, x.box).then(function (full) {
+            return resize(full, 360, 0.8).then(function (th) {
+              var id = uid();
+              S.items.push({ id: id, name: x.name, type: x.type, color: x.color, season: x.season, family: 'Takımsız', state: 'temiz', bot: !!x.bot, topuk: !!x.topuk,
+                kalinlik: x.kalinlik, boy: x.boy, altTur: x.altTur, aksTur: x.aksTur || '', metal: x.metal || '', desen: x.desen, parlak: x.parlak, dekolte: x.dekolte, spor: x.spor,
+                dressQ: x.type === 'elbise' ? { kolsuz: false, ince: x.kalinlik === 'ince', etekOlur: false } : undefined, added: L.dayStr(new Date()), review: true, fromOutfit: true });
+              P[id] = th; enqueue({ t: 'cut', id: id });
+              return Promise.all([DB.set('photos', id, full), DB.set('thumbs', id, th)]);
+            });
+          });
+        })).then(function () { UI.today.key = ''; return DB.del('photos', key); });
+      });
+    });
+  });
+}
+function runCut(t) {
+  var it = getItem(t.id); if (!it || it.noCut) return Promise.resolve();
+  return DB.get('photos', it.id).then(function (full) {
+    var src = full || P[it.id]; if (!src) return;
+    return window.AuraCut.cut(src).then(function (r) {
+      it.cutTried = true;
+      return DB.set('cutouts', it.id, { src: src.length, ok: r.ok, url: r.ok ? r.url : null }).then(function () {
+        delete CUT[it.id];
+        if (!r.ok) return;
+        return resize(r.url, 360, 0.85, true).then(function (th) { P[it.id + '#cut'] = th; it.cut = true; return DB.set('thumbs', it.id + '#cut', th); });
+      });
+    });
+  });
+}
+// Hızlı ekleme: fotoğrafı hemen kaydet, gerisini kuyruğa bırak
+function quickAdd(files) {
+  var list = [].slice.call(files || []), n = 0;
+  if (!list.length) return;
+  var seq = Promise.resolve();
+  list.forEach(function (f) {
+    seq = seq.then(function () {
+      return readFile(f).then(function (u) { return resize(u, 1000, 0.85); }).then(function (full) {
+        return resize(full, 360, 0.8).then(function (th) {
+          var id = uid(), count = S.items.filter(function (i) { return i.pending; }).length + 1;
+          S.items.push({ id: id, name: aiOn() ? 'İnceleniyor…' : 'Yeni parça ' + count, type: 'ust', color: 'Siyah', season: 'hepsi', family: 'Takımsız', state: 'temiz',
+            desen: 'duz', added: L.dayStr(new Date()), pending: aiOn(), review: true });
+          P[id] = th;
+          if (aiOn()) enqueue({ t: 'tag', id: id });
+          enqueue({ t: 'cut', id: id });
+          n++;
+          return Promise.all([DB.set('photos', id, full), DB.set('thumbs', id, th)]);
+        });
+      }).catch(function () {});
+    });
+  });
+  return seq.then(save).then(function () {
+    UI.today.key = ''; render(); pump();
+    toast(n + ' parça eklendi. ' + (aiOn() ? 'Arka planda tanıyıp' : 'Arka planda') + ' arka planlarını siliyorum.');
+  });
+}
+function quickOutfits(files) {
+  var list = [].slice.call(files || []), n = 0;
+  if (!list.length) return;
+  if (!aiOn()) { toast('Kombin fotoğrafından otomatik bulma için Ayarlar’a yapay zeka anahtarını ekle.'); return; }
+  var seq = Promise.resolve();
+  list.forEach(function (f) {
+    seq = seq.then(function () {
+      return readFile(f).then(function (u) { return resize(u, 1200, 0.85); }).then(function (full) {
+        var id = uid(); n++; enqueue({ t: 'outfit', id: id }); return DB.set('photos', 'outfit-' + id, full);
+      }).catch(function () {});
+    });
+  });
+  return seq.then(save).then(function () { render(); pump(); toast(n + ' kombin fotoğrafı sıraya alındı. Bulduğum parçalar Dolabım’a “Kontrol et” etiketiyle eklenecek.'); });
+}
+
 /* ---------- kombin kartı ---------- */
 var CUT = {};
 function dropCut(id) { delete CUT[id]; return DB.del('cutouts', id).catch(function () {}); }
@@ -920,7 +1086,7 @@ function applyTheme() {
 }
 
 /* ---------- olaylar ---------- */
-var fileInput, importInput;
+var fileInput, importInput, camInput, multiInput, outfitInput;
 function wearOutfit() {
   var s = UI.today.slots, parts = [], slots = {};
   Object.keys(s).forEach(function (k) { if (s[k]) { parts.push(s[k].id); slots[k] = s[k].id; } });
@@ -941,15 +1107,17 @@ function saveItem() {
   var it = { id: id, name: name, type: f.type, color: f.color, season: f.season, family: fam, state: f.state, bot: f.type === 'ayak' ? !!f.bot : false,
     topuk: f.type === 'ayak' ? !!f.topuk : false, aksTur: f.type === 'aksesuar' ? (f.aksTur || '') : '', metal: f.type === 'aksesuar' ? (f.metal || 'yok') : '', kalinlik: f.kalinlik || '', boy: (f.type === 'elbise' || (f.type === 'alt' && f.altTur !== 'pantolon')) ? (f.boy || '') : '',
     altTur: f.type === 'alt' ? (f.altTur || '') : '', desen: f.desen || 'duz', parlak: !!f.parlak, dekolte: !!f.dekolte, spor: !!f.spor,
-    dressQ: f.type === 'elbise' ? f.dressQ : undefined, added: f.added || L.dayStr(new Date()) };
+    dressQ: f.type === 'elbise' ? f.dressQ : undefined, added: f.added || L.dayStr(new Date()), cut: f.id ? !!getItem(f.id).cut : false };
   var ops = [];
-  if (f.photoFull) { ops.push(DB.set('photos', id, f.photoFull)); ops.push(DB.set('thumbs', id, f.photoThumb)); P[id] = f.photoThumb; ops.push(dropCut(id)); }
+  if (f.photoFull) { ops.push(DB.set('photos', id, f.photoFull)); ops.push(DB.set('thumbs', id, f.photoThumb)); P[id] = f.photoThumb; ops.push(dropCut(id)); it.cut = false; delete P[id + '#cut']; enqueue({ t: 'cut', id: id }); }
   if (f.id) it.noCut = !!getItem(f.id).noCut;
+  it.review = false; it.pending = false;
   var idx = S.items.map(function (i) { return i.id; }).indexOf(id);
   if (idx >= 0) S.items[idx] = it; else S.items.push(it);
   var wasOutfit = !!f.fromOutfit;
   UI.form = null; UI.today.key = '';
   return Promise.all(ops).then(save).then(function () {
+    pump();
     toast(idx >= 0 ? 'Kaydettim.' : 'Eklendi, dolabın büyüdü.');
     if (wasOutfit && UI.opics) { UI.opics.added++; UI.tab = 'add'; render(); } else if (idx >= 0) { go('closet'); } else { UI.tab = 'add'; render(); }
   });
@@ -1098,6 +1266,12 @@ document.addEventListener('click', function (e) {
     case 'card-plan': var pp = S.plans[UI.calDay] || {}; cardSheet(UI.plan.slots, cardInfo(UI.calDay, pp.mode, weatherFor(UI.calDay, pp), placeOf(pp).city)); break;
     case 'card-log': var lg = S.logs.filter(function (l) { return l.id === d.id; })[0]; if (lg) cardSheet(logSlots(lg), cardInfo(lg.date, null, null, '')); break;
     case 'card-share': shareCard(); break;
+    case 'quick-cam': camInput.value = ''; camInput.click(); break;
+    case 'quick-gallery': multiInput.value = ''; multiInput.click(); break;
+    case 'quick-outfits': outfitInput.value = ''; outfitInput.click(); break;
+    case 'goto-review': UI.type = '__review'; go('closet'); break;
+    case 'review-ok': var ro = getItem(d.id); ro.review = false; save(); closeSheet(); render(); toast('Tamam, onaylandı.'); break;
+    case 'cut-all': var nca = 0; S.items.forEach(function (i) { if (!i.cut && !i.noCut && P[i.id]) { i.cutTried = false; enqueue({ t: 'cut', id: i.id }); nca++; } }); save(); closeSheet(); pump(); toast(nca ? nca + ' parçanın arka planını sırayla siliyorum.' : 'Silinecek arka plan kalmadı.'); break;
     case 'chat-send': sendChat($('#chat-in').value); break;
     case 'chat-quick': sendChat(d.q); break;
     case 'chat-clear': UI.chat = []; render(); break;
@@ -1139,7 +1313,7 @@ document.addEventListener('click', function (e) {
       save(); render(); break;
     case 'trip-card': var tc = tripById(UI.tripId), tday = tc.plan[+d.i]; cardSheet(resolveSlots(tday.slots), Object.assign(cardInfo(tday.date, tc.mode, null, tc.city), { title: tc.city + ', ' + (+d.i + 1) + '. gün' })); break;
     case 'trip-remove': confirmSheet('Bu valizi silmek istiyor musun? Takvime işlenen kombinler kalır.', 'Evet, sil', function () { S.trips = S.trips.filter(function (t) { return t.id !== UI.tripId; }); UI.calView = 'trips'; save(); render(); }); break;
-    case 'nocut': var nc = getItem(d.id); nc.noCut = !nc.noCut; save(); itemSheet(d.id); toast(nc.noCut ? 'Bu parçanın arka planını silmeyeceğim.' : 'Arka planı silmeyi tekrar deneyeceğim.'); break;
+    case 'nocut': var nc = getItem(d.id); nc.noCut = !nc.noCut; if (!nc.noCut && !nc.cut) enqueue({ t: 'cut', id: nc.id }); save(); pump(); itemSheet(d.id); toast(nc.noCut ? 'Bu parçanın arka planını silmeyeceğim.' : 'Arka planı silmeyi tekrar deneyeceğim.'); break;
     case 'log-del': S.logs = S.logs.filter(function (l) { return l.id !== d.id; }); UI.today.key = ''; save(); render(); break;
     case 'demo-load': S.items = S.items.concat(demoItems()); UI.today.key = ''; save(); render(); toast('Örnek dolap yüklendi. Dilediğin zaman silebilirsin.'); break;
     case 'demo-del': S.items = S.items.filter(function (i) { return !i.demo; }); UI.today.key = ''; save(); closeSheet(); render(); toast('Örnek parçaları sildim.'); break;
@@ -1203,6 +1377,12 @@ window.addEventListener('popstate', function (e) {
 
 function boot() {
   fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.accept = 'image/*'; fileInput.hidden = true; document.body.appendChild(fileInput);
+  camInput = document.createElement('input'); camInput.type = 'file'; camInput.accept = 'image/*'; camInput.setAttribute('capture', 'environment'); camInput.hidden = true; document.body.appendChild(camInput);
+  multiInput = document.createElement('input'); multiInput.type = 'file'; multiInput.accept = 'image/*'; multiInput.multiple = true; multiInput.hidden = true; document.body.appendChild(multiInput);
+  outfitInput = document.createElement('input'); outfitInput.type = 'file'; outfitInput.accept = 'image/*'; outfitInput.multiple = true; outfitInput.hidden = true; document.body.appendChild(outfitInput);
+  camInput.onchange = function () { quickAdd(camInput.files).then(function () { if (UI.tab === 'add') setTimeout(function () { camInput.value = ''; }, 0); }); };
+  multiInput.onchange = function () { quickAdd(multiInput.files); };
+  outfitInput.onchange = function () { quickOutfits(outfitInput.files); };
   importInput = document.createElement('input'); importInput.type = 'file'; importInput.hidden = true; document.body.appendChild(importInput);
   fileInput.onchange = function () {
     var f = fileInput.files[0]; if (!f) return;
@@ -1229,7 +1409,9 @@ function boot() {
     applyTheme();
     if (S.settings.lastWeather && S.settings.lastWeather.date === L.dayStr(new Date())) UI.weather = S.settings.lastWeather;
     history.replaceState({ tab: 'today' }, '');
-    renderHeader(); render(); loadWeather();
+    S.queue = S.queue || [];
+    S.items.forEach(function (i) { if (!i.cut && !i.cutTried && !i.noCut && P[i.id]) enqueue({ t: 'cut', id: i.id }); });
+    renderHeader(); render(); loadWeather(); pump();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   });
 }

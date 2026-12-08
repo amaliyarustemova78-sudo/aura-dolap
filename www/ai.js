@@ -2,6 +2,9 @@
 'use strict';
 // Google Gemini ile fotoğraftan parça tanıma. Anahtar yalnızca cihazda saklanır.
 var MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+// Fotoğraf tanıma için hızlı (lite) modeller önce
+var FAST = ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
+var TIMEOUT = 45000;
 var BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
 
 var L = root.AuraLogic;
@@ -77,7 +80,8 @@ function errorFor(status) {
   return 'net';
 }
 
-function call(key, prompt, dataUrl) {
+function call(key, prompt, dataUrl, models) {
+  models = models || MODELS;
   var parts = [{ text: prompt }];
   if (dataUrl) {
     var m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
@@ -86,11 +90,14 @@ function call(key, prompt, dataUrl) {
   var body = JSON.stringify({ contents: [{ parts: parts }], generationConfig: { responseMimeType: 'application/json', temperature: 0.2 } });
   var i = 0, lastErr = 'net';
   function next() {
-    if (i >= MODELS.length) return Promise.reject({ code: lastErr });
-    var model = MODELS[i++];
+    if (i >= models.length) return Promise.reject({ code: lastErr });
+    var model = models[i++];
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl.abort(); }, TIMEOUT) : null;
     return fetch(BASE + model + ':generateContent', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: body
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: body, signal: ctl ? ctl.signal : undefined
     }).then(function (r) {
+      if (timer) clearTimeout(timer);
       return r.text().then(function (txt) {
         if (!r.ok) {
           var code = errorFor(r.status);
@@ -106,7 +113,7 @@ function call(key, prompt, dataUrl) {
         if (!out) { lastErr = 'empty'; return next(); }
         return out;
       });
-    }, function () { lastErr = 'net'; return next(); });
+    }, function () { if (timer) clearTimeout(timer); lastErr = 'net'; return next(); });
   }
   return next();
 }
@@ -154,9 +161,9 @@ var api = {
       return { reply: String(j.reply || '').trim() || 'Şunlara bir bak:', outfits: outs };
     });
   },
-  analyzeItem: function (key, dataUrl) { return call(key, promptSingle(), dataUrl).then(parseJSON).then(clean); },
+  analyzeItem: function (key, dataUrl) { return call(key, promptSingle(), dataUrl, FAST).then(parseJSON).then(clean); },
   analyzeOutfit: function (key, dataUrl) {
-    return call(key, promptOutfit(), dataUrl).then(parseJSON).then(function (j) {
+    return call(key, promptOutfit(), dataUrl, FAST).then(parseJSON).then(function (j) {
       return (Array.isArray(j.items) ? j.items : []).map(clean).filter(function (x) { return x.box; });
     });
   },
